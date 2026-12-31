@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stateDir } from '../paths.js';
 import type { Plan } from '../plan/parse.js';
 
 export type TaskStatus = 'pending' | 'running' | 'merged' | 'blocked';
@@ -22,7 +23,7 @@ export interface RunState {
 }
 
 export function runDir(repoRoot: string, slug: string): string {
-  return join(repoRoot, '.konoha', 'runs', slug);
+  return stateDir(repoRoot, 'runs', slug);
 }
 
 export function initState(plan: Plan): RunState {

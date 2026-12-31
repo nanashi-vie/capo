@@ -14,6 +14,7 @@ import {
 import { notifyUser } from './notify.js';
 import { parsePlan, type Plan, type PlanTask } from './plan/parse.js';
 import { validatePlan } from './plan/validate.js';
+import { STATE_DIR, stateDir } from './paths.js';
 import { ReviewError, runReview } from './review.js';
 import { nextRunnable } from './scheduler.js';
 import { runDir } from './state/store.js';
@@ -150,7 +151,7 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
   state.status = 'running';
 
   // 3. Branches, integration worktree, libraries.
-  ensureExcluded(repoRoot, '.konoha/');
+  ensureExcluded(repoRoot, `${STATE_DIR}/`);
   ensureBranches(repoRoot, config.baseBranch, config.integrationBranch, featBranch);
   const integ = integrationWorktree(repoRoot, slug);
   // A killed run can leave a half-done merge or stray files in the integration worktree.
@@ -198,7 +199,7 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
   const toolLimits: Record<string, number> = {};
   for (const [name, a] of adapters) if (a.maxParallel !== null) toolLimits[name] = a.maxParallel;
   const timeoutMs = config.workerTimeoutMinutes * 60_000;
-  const taskWt = (id: number) => join(repoRoot, '.konoha', 'worktrees', slug, `task-${id}`);
+  const taskWt = (id: number) => stateDir(repoRoot, 'worktrees', slug, `task-${id}`);
 
   const block = (task: PlanTask, kind: BlockKind, detail: string) => {
     state.tasks[task.id].status = 'blocked';

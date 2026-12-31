@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { loadAdapters } from '../../src/adapters/load.js';
 import { makeRepo } from '../helpers/tmpRepo.js';
 
-const claude = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'konoha-home-'))).adapters.get('claude')!;
+const claude = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'capo-home-'))).adapters.get('claude')!;
 const job = (over = {}) => ({ worktree: '/w', prompt: 'PROMPT', model: null as string | null,
   policy: { allowCommands: ['npm test'] }, mode: 'work' as const, ...over });
 

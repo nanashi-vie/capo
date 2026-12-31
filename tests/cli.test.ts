@@ -15,7 +15,7 @@ async function cli(args: string[], cwd: string, home: string): Promise<{ code: n
   const code = await main(args, { cwd, home });
   return { code, out: lines.join('\n') };
 }
-const home = () => mkdtempSync(join(tmpdir(), 'konoha-home-'));
+const home = () => mkdtempSync(join(tmpdir(), 'capo-home-'));
 function write(path: string, content: string) {
   mkdirSync(join(path, '..'), { recursive: true });
   writeFileSync(path, content);
@@ -34,11 +34,11 @@ FAKE_MODE=block
 
 function project() {
   const root = makeRepo();
-  write(join(root, '.konoha', 'config.json'), JSON.stringify({ testCommand: 'echo ok' }));
+  write(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand: 'echo ok' }));
   write(join(root, PLAN), planText);
   // hermetic: a fake "claude" (trusted, with review) shadows the built-in
-  write(join(root, '.konoha', 'tools', 'claude.json'), JSON.stringify(fakeDefinition('write', { review: true, isolation: 'verify' })));
-  write(join(root, '.konoha', 'tools', 'fake.json'), JSON.stringify(fakeDefinition('write', { isolation: 'verify' })));
+  write(join(root, '.capo', 'tools', 'claude.json'), JSON.stringify(fakeDefinition('write', { review: true, isolation: 'verify' })));
+  write(join(root, '.capo', 'tools', 'fake.json'), JSON.stringify(fakeDefinition('write', { isolation: 'verify' })));
   return root;
 }
 
@@ -94,12 +94,12 @@ describe('konoha cli', () => {
 
   it('tool check records a verification that expires when the definition changes', async () => {
     const root = makeRepo(); const h = home();
-    const file = join(root, '.konoha', 'tools', 'fake.json');
+    const file = join(root, '.capo', 'tools', 'fake.json');
     write(file, JSON.stringify(fakeDefinition('write', { isolation: 'verify' })));
     const ok = await cli(['tool', 'check', 'fake'], root, h);
     expect(ok.code).toBe(0);
     expect(ok.out).toContain('Đã xác minh fake');
-    expect(JSON.parse(readFileSync(join(h, '.config', 'konoha', 'verified.json'), 'utf8')).fake.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.parse(readFileSync(join(h, '.config', 'capo', 'verified.json'), 'utf8')).fake.hash).toMatch(/^[0-9a-f]{64}$/);
     const line = (out: string) => out.split('\n').find((l) => l.startsWith('fake'))!;
     expect(line((await cli(['tool', 'list'], root, h)).out)).toContain('đã xác minh');
 

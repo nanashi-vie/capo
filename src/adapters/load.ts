@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileTool, resolveDefinition, type ToolDefinition } from './definition.js';
+import { stateDir, userConfigDir } from '../paths.js';
 import type { Adapter } from './types.js';
 
 // Trust is only kept by definitions that equal the built-in claude except for env and maxParallel.
@@ -31,8 +32,8 @@ type Source = 'builtin' | 'user' | 'repo';
 export function loadAdapters(repoRoot: string, homeDir: string = homedir()): LoadResult {
   const tiers: { source: Source; dir: string }[] = [
     { source: 'builtin', dir: fileURLToPath(new URL('./builtin/', import.meta.url)) },
-    { source: 'user', dir: join(homeDir, '.config', 'konoha', 'tools') },
-    { source: 'repo', dir: join(repoRoot, '.konoha', 'tools') },
+    { source: 'user', dir: userConfigDir(homeDir, 'tools') },
+    { source: 'repo', dir: stateDir(repoRoot, 'tools') },
   ];
   const result: LoadResult = { adapters: new Map(), errors: [], sources: {}, overridden: [] };
   const defs: Record<string, ToolDefinition> = {};

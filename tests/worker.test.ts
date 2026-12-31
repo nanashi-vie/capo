@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  runInvocation, runWorker, buildBrief, BLOCKED_MARKER,
-} from '../src/worker.js';
+import { runInvocation, runWorker, buildBrief } from '../src/worker.js';
+import { BLOCKED_MARKER } from '../src/paths.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded, git } from '../src/git.js';
 import { fakeAdapter } from './helpers/fakeTool.js';
 import { makeRepo } from './helpers/tmpRepo.js';
@@ -12,7 +11,7 @@ import type { Plan, PlanTask } from '../src/plan/parse.js';
 
 function setup() {
   const root = makeRepo();
-  ensureExcluded(root, '.konoha/');
+  ensureExcluded(root, '.capo/');
   ensureBranches(root, 'main', 'dev', 'feat/x');
   return { root, wt: createTaskWorktree(root, 'x', 1) };
 }
@@ -44,7 +43,7 @@ describe('runWorker', () => {
     expect(count(wt)).toBe(before);
   });
   it('hang -> timeout quickly and process killed', async () => {
-    const pidFile = join(mkdtempSync(join(tmpdir(), 'konoha-pid-')), 'pid');
+    const pidFile = join(mkdtempSync(join(tmpdir(), 'capo-pid-')), 'pid');
     const started = Date.now();
     const { promise } = run('hang', { timeoutMs: 500 }, { FAKE_PID_FILE: pidFile });
     const r = await promise;
@@ -94,6 +93,7 @@ describe('buildBrief', () => {
     expect(brief).toContain('Tạo bảng');
     expect(brief).toContain('docs/spec.md');
     expect(brief).toContain(BLOCKED_MARKER);
+    expect(brief).toContain('.capo-blocked.json');
     expect(brief).toContain('sửa lại chỗ X');
     expect(buildBrief(plan, task, 'docs/spec.md', null)).not.toContain('sửa lại chỗ X');
   });

@@ -6,7 +6,7 @@ import { loadAdapters } from '../../src/adapters/load.js';
 import { FORBIDDEN_FLAGS } from '../../src/adapters/types.js';
 import { makeRepo } from '../helpers/tmpRepo.js';
 
-const agy = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'konoha-home-'))).adapters.get('agy')!;
+const agy = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'capo-home-'))).adapters.get('agy')!;
 const job = (over = {}) => ({ worktree: '/w', prompt: 'PROMPT', model: null as string | null,
   policy: { allowCommands: ['npm test', 'npm run lint'] }, mode: 'work' as const, ...over });
 

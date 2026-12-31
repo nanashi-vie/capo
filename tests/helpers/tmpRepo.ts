@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export function makeRepo(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'konoha-repo-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'capo-repo-')));
   const run = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   run('init', '-b', 'main');
   run('config', 'user.email', 'test@example.com');

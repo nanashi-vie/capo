@@ -25,13 +25,13 @@ describe('M3 definition validation', () => {
 
 describe('M7 corrupt files', () => {
   it('name the file in the error', () => {
-    const root = mkdtempSync(join(tmpdir(), 'konoha-bad-'));
-    mkdirSync(join(root, '.konoha', 'runs', 'demo'), { recursive: true });
-    writeFileSync(join(root, '.konoha', 'runs', 'demo', 'state.json'), '{oops');
+    const root = mkdtempSync(join(tmpdir(), 'capo-bad-'));
+    mkdirSync(join(root, '.capo', 'runs', 'demo'), { recursive: true });
+    writeFileSync(join(root, '.capo', 'runs', 'demo', 'state.json'), '{oops');
     expect(() => loadState(root, 'demo')).toThrow(/state\.json/);
-    const home = mkdtempSync(join(tmpdir(), 'konoha-bad-'));
-    mkdirSync(join(home, '.config', 'konoha'), { recursive: true });
-    writeFileSync(join(home, '.config', 'konoha', 'verified.json'), '{oops');
+    const home = mkdtempSync(join(tmpdir(), 'capo-bad-'));
+    mkdirSync(join(home, '.config', 'capo'), { recursive: true });
+    writeFileSync(join(home, '.config', 'capo', 'verified.json'), '{oops');
     expect(() => loadVerifications(home)).toThrow(/verified\.json/);
   });
 });
@@ -52,7 +52,7 @@ const plan: Plan = { path: 'p', slug: 'x', title: '', approved: true, libraries:
 
 describe('M4 review failures are typed', () => {
   async function review(adapter = fakeAdapter('fake', 'hang', { review: true }), timeoutMs = 500) {
-    const root = makeRepo(); ensureExcluded(root, '.konoha/'); ensureBranches(root, 'main', 'dev', 'feat/x');
+    const root = makeRepo(); ensureExcluded(root, '.capo/'); ensureBranches(root, 'main', 'dev', 'feat/x');
     const wt = createTaskWorktree(root, 'x', 1);
     return runReview({ adapter, worktree: wt, plan, task, specPath: 's', featBranch: 'feat/x', testOutput: '',
       reviewModel: 'opus', policy: { allowCommands: [] }, timeoutMs });
@@ -69,7 +69,7 @@ describe('M4 review failures are typed', () => {
 
 describe('M5 non-zero exit with changes', () => {
   it('is an error and nothing is committed', async () => {
-    const root = makeRepo(); ensureExcluded(root, '.konoha/'); ensureBranches(root, 'main', 'dev', 'feat/x');
+    const root = makeRepo(); ensureExcluded(root, '.capo/'); ensureBranches(root, 'main', 'dev', 'feat/x');
     const wt = createTaskWorktree(root, 'x', 1);
     const before = git(wt, ['rev-list', '--count', 'HEAD']);
     const r = await runWorker({ adapter: fakeAdapter('f', 'writecrash'),

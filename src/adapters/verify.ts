@@ -3,13 +3,14 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Policy } from '../config.js';
+import { userConfigDir } from '../paths.js';
 import { runInvocation } from '../worker.js';
 import type { Adapter } from './types.js';
 
 export interface Verification { tool: string; hash: string; date: string; commands?: string[] }
 
 function verifiedFile(homeDir: string): string {
-  return join(homeDir, '.config', 'konoha', 'verified.json');
+  return userConfigDir(homeDir, 'verified.json');
 }
 
 export function loadVerifications(homeDir: string = homedir()): Record<string, Verification> {
@@ -26,7 +27,7 @@ export function recordVerification(v: Verification, homeDir: string = homedir())
   const file = verifiedFile(homeDir);
   const all = loadVerifications(homeDir);
   all[v.tool] = v;
-  mkdirSync(join(homeDir, '.config', 'konoha'), { recursive: true });
+  mkdirSync(userConfigDir(homeDir), { recursive: true });
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, JSON.stringify(all, null, 2));
   renameSync(tmp, file);
@@ -46,7 +47,7 @@ const CHECK_PROMPT =
 export async function checkTool(
   a: Adapter, policy: Policy, timeoutMs = 120000,
 ): Promise<{ ok: boolean; detail: string }> {
-  const root = mkdtempSync(join(tmpdir(), 'konoha-check-'));
+  const root = mkdtempSync(join(tmpdir(), 'capo-check-'));
   try {
     const worktree = join(root, 'wt');
     mkdirSync(worktree);
