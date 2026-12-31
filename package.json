@@ -8,7 +8,7 @@
     "capo": "dist/cli.js"
   },
   "scripts": {
-    "build": "tsc && cp -R src/adapters/builtin dist/adapters/",
+    "build": "tsc && cp -R src/adapters/builtin dist/adapters/ && chmod +x dist/cli.js",
     "test": "vitest run"
   },
   "engines": {
