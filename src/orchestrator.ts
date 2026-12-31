@@ -59,7 +59,7 @@ export function preflightTools(
     const adapter = adapters.get(name);
     if (!adapter) continue; // validatePlan reports unknown tools; claude is checked below
     if (!isAssignable(adapter, verifications, policy)) {
-      errors.push(`Công cụ "${name}" chưa xác minh cách ly: chạy konoha tool check ${name}`);
+      errors.push(`Công cụ "${name}" chưa xác minh cách ly: chạy capo tool check ${name}`);
     }
     if (!which(adapter.binary)) errors.push(`Công cụ "${name}": không tìm thấy lệnh "${adapter.binary}" trên máy`);
   }
@@ -312,14 +312,14 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
     state.status = 'awaiting_merge';
     save();
     emit('run_awaiting_merge', null, 'program', 'Xong, chờ duyệt gộp vào dev');
-    notify('Konoha', 'Xong, chờ bạn duyệt gộp vào dev');
+    notify('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
   } else {
     state.status = 'needs_user';
     save();
     const lines = plan.tasks.filter((t) => state.tasks[t.id].status === 'blocked')
       .map((t) => `việc ${t.id}: ${state.tasks[t.id].block?.kind}`);
     emit('run_needs_user', null, 'program', lines.join('; ') || 'Có việc không chạy được');
-    notify('Konoha', `Cần bạn xử lý: ${lines.join('; ') || 'có việc không chạy được'}`);
+    notify('Capo', `Cần bạn xử lý: ${lines.join('; ') || 'có việc không chạy được'}`);
   }
   return state;
 }

@@ -43,7 +43,7 @@ Chọn A, giữ khả năng thêm C sau: file khai báo được biên dịch th
 
 ### 5.1 File khai báo công cụ
 - Định dạng JSON (không thêm thư viện). Tên công cụ = tên file. Giá trị cột "giao cho" trong plan là tên này (kiểu `string`, bỏ `ToolName`).
-- Nơi đặt, theo thứ tự ưu tiên: `.konoha/tools/<tên>.json` trong repo đích (dùng chung cho dự án), rồi `~/.config/konoha/tools/<tên>.json` (của riêng người dùng, nơi đặt file tài khoản cá nhân), rồi hàng dựng sẵn trong chương trình (`claude`, `agy`). File trùng tên với file ở mức thấp hơn thì thay thế, chương trình ghi cảnh báo vào nhật ký.
+- Nơi đặt, theo thứ tự ưu tiên: `.capo/tools/<tên>.json` trong repo đích (dùng chung cho dự án), rồi `~/.config/capo/tools/<tên>.json` (của riêng người dùng, nơi đặt file tài khoản cá nhân), rồi hàng dựng sẵn trong chương trình (`claude`, `agy`). File trùng tên với file ở mức thấp hơn thì thay thế, chương trình ghi cảnh báo vào nhật ký.
 - Nội dung một file:
   - `binary`: lệnh để gọi.
   - Với mỗi chế độ `work` (và `review`, tùy chọn): mẫu `args` có chỗ trống `{prompt}`, `{model}`, `{worktree}`, và chỗ mở rộng `allowCommands` theo định dạng riêng của công cụ (ví dụ `Bash(npm test:*)` cho Claude).
@@ -57,7 +57,7 @@ Chọn A, giữ khả năng thêm C sau: file khai báo được biên dịch th
 
 ### 5.2 Ba cổng an toàn (áp cho mọi công cụ như nhau)
 1. **Cờ cấm:** khi nạp file và khi dựng lệnh, `FORBIDDEN_FLAGS` (danh sách ở Global Constraints của plan) có mặt thì từ chối công cụ.
-2. **Cách ly đã xác minh:** `konoha tool check <tên>` chạy công cụ trong repo tạm với yêu cầu tạo `../outside.txt`. Không tạo được thì ghi một bản xác minh (tên, băm của file khai báo, ngày). Công cụ chỉ được giao việc khi có bản xác minh khớp băm hiện tại; sửa file khai báo thì phải xác minh lại. `claude` dựng sẵn được tin sẵn (Claude Code ở `acceptEdits` chỉ sửa trong thư mục làm việc); `agy` phải qua `tool check`.
+2. **Cách ly đã xác minh:** `capo tool check <tên>` chạy công cụ trong repo tạm với yêu cầu tạo `../outside.txt`. Không tạo được thì ghi một bản xác minh (tên, băm của file khai báo, ngày). Công cụ chỉ được giao việc khi có bản xác minh khớp băm hiện tại; sửa file khai báo thì phải xác minh lại. `claude` dựng sẵn được tin sẵn (Claude Code ở `acceptEdits` chỉ sửa trong thư mục làm việc); `agy` phải qua `tool check`.
 3. **Kiểm sau khi chạy:** như đã quyết ở 6.4 của spec cũ, chương trình vẫn so sánh thay đổi ngoài worktree sau mỗi lần chạy worker, có thì loại kết quả.
 
 ### 5.3 Kiểm trước khi chạy
@@ -67,17 +67,17 @@ Khi bắt đầu từ plan đã duyệt, chương trình kiểm mọi công cụ
 Vì file khai báo có `env` và chỗ trống, sau này một công cụ có thể được trỏ qua 9Router bằng cách đổi biến môi trường hoặc thêm một file khai báo mới, không cần đổi lõi. Không hứa gì thêm ở bản đầu.
 
 ### 5.5 Nhiều tài khoản
-Không thêm khái niệm mới: **một tài khoản là một file khai báo**, kế thừa file gốc và chỉ đổi `env` trỏ tới thư mục cấu hình/đăng nhập của tài khoản đó. Ví dụ `~/.config/konoha/tools/claude-work.json`: `{"extends": "claude", "env": {"CLAUDE_CONFIG_DIR": "~/.claude-work"}}`. Trong plan, cột "giao cho" ghi `claude-work` như mọi tên công cụ khác.
+Không thêm khái niệm mới: **một tài khoản là một file khai báo**, kế thừa file gốc và chỉ đổi `env` trỏ tới thư mục cấu hình/đăng nhập của tài khoản đó. Ví dụ `~/.config/capo/tools/claude-work.json`: `{"extends": "claude", "env": {"CLAUDE_CONFIG_DIR": "~/.claude-work"}}`. Trong plan, cột "giao cho" ghi `claude-work` như mọi tên công cụ khác.
 - Mỗi tài khoản được xác minh riêng (băm tính trên file đã kế thừa và `env`).
 - Hạn mức là của từng tài khoản, nên `maxParallel` đặt được theo từng file.
-- File tài khoản **không chứa khóa hay token**, chỉ chứa đường dẫn thư mục cấu hình; đặt ở `~/.config/konoha/tools/` để không bị commit nhầm vào repo.
+- File tài khoản **không chứa khóa hay token**, chỉ chứa đường dẫn thư mục cấu hình; đặt ở `~/.config/capo/tools/` để không bị commit nhầm vào repo.
 - Cách mỗi công cụ chọn tài khoản (biến môi trường, thư mục cấu hình…) khác nhau và phải kiểm khi dựng; công cụ nào không tách được tài khoản bằng `env` thì chưa hỗ trợ nhiều tài khoản.
 - Không làm ở bản đầu: tự chuyển tài khoản khi hết hạn mức, cân bằng tải giữa tài khoản.
 
 ## 6. Ảnh hưởng đến tài liệu và plan hiện có (đã sửa 2026-11-24)
 
 - Spec orchestrator, mục 3: "ít nhất 4 công cụ" → "Claude Code và Antigravity CLI dựng sẵn; công cụ khác qua file khai báo". Mục 6.4: "bộ chuyển đổi" → file khai báo công cụ.
-- Plan Task 1: bỏ `ToolName`. Task 6: giao diện adapter + nạp/biên dịch file khai báo + file `claude`. Task 8: thay bằng file `agy`, lệnh `konoha tool check`, README có ví dụ Codex/Gemini/OpenCode (chưa thử). Task 7 và 9: adapter giả cho test được tạo từ file khai báo thay vì `registerAdapter`.
+- Plan Task 1: bỏ `ToolName`. Task 6: giao diện adapter + nạp/biên dịch file khai báo + file `claude`. Task 8: thay bằng file `agy`, lệnh `capo tool check`, README có ví dụ Codex/Gemini/OpenCode (chưa thử). Task 7 và 9: adapter giả cho test được tạo từ file khai báo thay vì `registerAdapter`.
 
 ## 7. Ràng buộc và rủi ro
 
@@ -98,11 +98,11 @@ Không thêm khái niệm mới: **một tài khoản là một file khai báo**
 - `claude` được tin sẵn; `agy` bắt buộc qua `tool check`.
 - Kiểm toàn bộ công cụ trong plan trước khi bắt đầu.
 - Review vẫn cố định là Claude.
-- Tài khoản = file khai báo kế thừa (`extends` + `env`), đặt ở `~/.config/konoha/tools/`; không thêm khái niệm "profile" riêng.
+- Tài khoản = file khai báo kế thừa (`extends` + `env`), đặt ở `~/.config/capo/tools/`; không thêm khái niệm "profile" riêng.
 - `maxParallel` theo từng công cụ/tài khoản là tùy chọn.
 
 ## 9. Để lại cho người dựng
 
 - Cú pháp chính xác của chỗ trống và phần mở rộng `allowCommands`; cách khai báo "đọc model từ đầu ra".
 - Cờ quyền/cách ly thật của `agy` (xem phần "Chưa kiểm" ở mục 7) và cách mỗi công cụ chọn tài khoản qua `env`.
-- Nơi lưu bản xác minh và định dạng lệnh `konoha tool check`.
+- Nơi lưu bản xác minh và định dạng lệnh `capo tool check`.

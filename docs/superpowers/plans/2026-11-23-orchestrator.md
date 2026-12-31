@@ -1,5 +1,7 @@
 # Bộ điều phối `konoha` — Implementation Plan
 
+> Tài liệu lịch sử: dự án đã đổi tên từ `konoha` sang `capo` ngày 2026-12-31 (xem `2026-12-31-rename-capo-design.md`). Nội dung dưới đây giữ nguyên tên cũ.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Một chương trình dòng lệnh `konoha` nhận một plan đã duyệt, chạy từng việc bằng công cụ được chỉ định (dựng sẵn Claude Code và Antigravity CLI `agy`; công cụ khác, kể cả nhiều tài khoản của cùng một công cụ, thêm bằng file khai báo JSON) trong worktree riêng, đúng thứ tự phụ thuộc, review bằng Claude model mạnh, gộp vào `feat/<tên-task>`, rồi dừng chờ người dùng duyệt gộp vào `dev`.

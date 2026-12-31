@@ -66,6 +66,7 @@ describe('runPlan', () => {
     expect(git(root, ['rev-parse', 'dev']).trim()).toBe(git(root, ['rev-parse', 'main']).trim());
     expect(devBefore).toBeNull();
     expect(d.notify).toHaveBeenCalledTimes(1);
+    expect(d.notify).toHaveBeenCalledWith('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
   });
 
   it('runs independent tasks in parallel and waits for dependencies', async () => {

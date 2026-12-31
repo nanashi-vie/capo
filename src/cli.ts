@@ -10,13 +10,13 @@ import { defaultWhich, mergeToDev, retryTask, runPlan } from './orchestrator.js'
 import { parsePlan } from './plan/parse.js';
 import { loadState } from './state/store.js';
 
-const USAGE = `konoha — bộ điều phối plan
-  konoha run <plan.md>            chạy hoặc chạy tiếp
-  konoha status <plan.md>         xem trạng thái
-  konoha retry <plan.md> <id>     đưa việc bị chặn về pending
-  konoha merge <plan.md>          gộp feat/<slug> vào dev (khi đã xong)
-  konoha tool list                liệt kê công cụ
-  konoha tool check <tên>         xác minh cách ly của công cụ`;
+const USAGE = `capo — bộ điều phối plan
+  capo run <plan.md>            chạy hoặc chạy tiếp
+  capo status <plan.md>         xem trạng thái
+  capo retry <plan.md> <id>     đưa việc bị chặn về pending
+  capo merge <plan.md>          gộp feat/<slug> vào dev (khi đã xong)
+  capo tool list                liệt kê công cụ
+  capo tool check <tên>         xác minh cách ly của công cụ`;
 
 const SOURCE_LABEL = { builtin: 'dựng sẵn', user: 'user', repo: 'repo' } as const;
 

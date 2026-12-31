@@ -42,11 +42,12 @@ function project() {
   return root;
 }
 
-describe('konoha cli', () => {
+describe('capo cli', () => {
   it('prints usage and exits 1 without a command', async () => {
     const r = await cli([], makeRepo(), home());
     expect(r.code).toBe(1);
-    expect(r.out).toContain('konoha');
+    expect(r.out).toContain('capo run <plan.md>');
+    expect(r.out).not.toMatch(/konoha/i);
   });
 
   it('status before a run says Chưa chạy', async () => {
@@ -76,6 +77,7 @@ describe('konoha cli', () => {
     const r = await cli(['run', PLAN], root, home());
     expect(r.code).toBe(1);
     expect(r.out).toContain('chưa xác minh cách ly');
+    expect(r.out).toContain('chạy capo tool check fake');
   });
 
   it('tool list shows built-ins with their trust state', async () => {
