@@ -1,6 +1,6 @@
 # Workflow Town — thiết kế
 
-Ngày: 2026-11-23. Trạng thái: bản nháp, **tạm gác** — làm sau bộ điều phối.
+Ngày: 2026-11-23. Trạng thái: **đã được thay thế** bởi `2026-12-03-new-chafford-design.md`.
 
 > **Cập nhật 2026-11-23:** Người dùng quyết định xây bộ điều phối đa công cụ trước (xem `2026-11-23-orchestrator-design.md`). Làng sẽ đọc **nhật ký sự kiện của bộ điều phối** cho phần thực thi, và chỉ đọc transcript Claude Code cho các khâu trò chuyện (brainstorm/spec/plan). Giao diện đã chốt: **isometric 2D**, workflow là trục, agent và huy hiệu model là lớp chú thích, hai chủ đề (làng Naruto, sân Old Trafford) là lớp vỏ có thể thay. Thiết kế này sẽ được viết lại khi tới lượt.
 
