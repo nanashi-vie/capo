@@ -9,7 +9,7 @@ const plan: Plan = {
   path: 'docs/p.md', slug: 'demo', title: 'Demo', approved: true, libraries: [],
   tasks: [1, 2, 3].map((id) => ({ id, name: `T${id}`, tool: 'claude', model: null, waitsOn: [], files: [], body: '' })),
 };
-const tmp = () => mkdtempSync(join(tmpdir(), 'konoha-state-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'capo-state-'));
 
 describe('state store', () => {
   it('initState makes every task pending with 0 attempts', () => {

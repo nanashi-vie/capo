@@ -1,13 +1,13 @@
 # Bộ điều phối đa công cụ — thiết kế
 
 Ngày: 2026-11-23. Trạng thái: **đã duyệt** (2026-11-23).
-Liên quan: `2026-11-23-workflow-town-design.md` (làng hiển thị — dự án 2, làm sau, đọc nhật ký của bộ điều phối này).
+Liên quan: `2026-12-03-new-chafford-design.md` (màn theo dõi — dự án 2, làm sau, đọc nhật ký của bộ điều phối này).
 
 ## 1. Ý định và lý do
 
 Người dùng muốn một quy trình làm phần mềm kiểu Superpowers, trong đó **công cụ mạnh nhất (mặc định Claude Code, model mạnh nhất) lo phần khó**: brainstorm, spec, plan, review. Phần thực thi (chủ yếu viết code) được **giao cho các công cụ khác** như Codex CLI, Gemini CLI, OpenCode hoặc Claude Code chạy model trung bình. Người dùng **tự chọn công cụ cho từng việc**.
 
-Ban đầu ý tưởng chỉ là "nhìn tổng thể một phiên làm việc" (dự án làng). Trong lúc bàn, người dùng nói rõ mong muốn gốc là hệ thống thật sự giao việc. Vì làng lấy dữ liệu từ bộ điều phối, bộ điều phối được làm trước.
+Ban đầu ý tưởng chỉ là "nhìn tổng thể một phiên làm việc" (dự án màn theo dõi). Trong lúc bàn, người dùng nói rõ mong muốn gốc là hệ thống thật sự giao việc. Vì màn theo dõi lấy dữ liệu từ bộ điều phối, bộ điều phối được làm trước.
 
 Task có thể rất dài. Người dùng hỏi về việc chia thành một phiên "PM" giao việc cho các phiên "chi tiết", và đồng ý với cách tách được mô tả ở mục 5.
 
@@ -29,11 +29,11 @@ Task có thể rất dài. Người dùng hỏi về việc chia thành một ph
 - Từ một plan đã duyệt, chạy hết các việc bằng các công cụ được chỉ định, đúng thứ tự phụ thuộc, song song khi được phép.
 - Mỗi việc chạy cô lập, được review bởi model mạnh trước khi gộp.
 - Chạy được task dài: dừng/tắt máy giữa chừng thì chạy tiếp từ file.
-- Ghi một nhật ký sự kiện đủ để dự án làng hiển thị (công cụ, model, vai trò, thời điểm, kết quả).
+- Ghi một nhật ký sự kiện đủ để dự án màn theo dõi hiển thị (công cụ, model, vai trò, thời điểm, kết quả).
 - Dựng sẵn Claude Code (headless) và Antigravity CLI (`agy`); công cụ khác (Codex CLI, Gemini CLI, OpenCode, thêm tài khoản…) thêm bằng file khai báo JSON, không sửa code (xem `2026-11-24-tool-adapters-design.md`).
 
 **Không-mục-tiêu (bản đầu)**
-- Giao diện đồ họa (làng là dự án riêng). Bản đầu điều khiển bằng dòng lệnh và file.
+- Giao diện đồ họa (màn theo dõi là dự án riêng). Bản đầu điều khiển bằng dòng lệnh và file.
 - Plan nhiều tầng (plan con cho từng chặng) — chừa chỗ trong định dạng nhưng chưa làm.
 - Chạy các khâu trò chuyện (brainstorm/spec/plan) một cách tự động.
 - 9Router, theo dõi chi phí chi tiết, chạy trên nhiều máy, nhiều người dùng.
@@ -65,7 +65,7 @@ Task có thể rất dài. Người dùng hỏi về việc chia thành một ph
    • ghi trạng thái vào file plan và nhật ký sự kiện
               │  nhật ký sự kiện
               ▼
-[Làng hiển thị]  (dự án 2)
+[Màn theo dõi]  (dự án 2)
 ```
 
 - **PM cơ học** không dùng AI, nên không bị giới hạn ngữ cảnh.
@@ -106,7 +106,7 @@ Việc 4  Test tích hợp      giao cho: claude-opus    chờ: 2, 3
 - Không bao giờ giao cho worker: push, gộp vào nhánh chính, xóa ngoài worktree, cài gói, gọi mạng ra ngoài, triển khai.
 - Worker cần quyền vượt mức → việc đó chuyển sang trạng thái "cần quyền: …", dừng riêng việc đó, hỏi người dùng.
 - Không dùng chế độ bỏ qua mọi quyền của bất kỳ công cụ nào.
-- **Khi công cụ không áp được đúng quy định (người dùng đã quyết):** dùng mức gần nhất công cụ hỗ trợ; sau khi worker chạy xong, chương trình tự kiểm tra có thay đổi nào ngoài worktree không, có thì loại kết quả và báo người dùng. Ngưỡng tối thiểu: công cụ nào không chặn được việc ghi file ra ngoài worktree thì không được giao việc; điều này được bảo đảm bằng `konoha tool check <tên>` (xác minh cách ly theo băm file khai báo), chỉ `claude` dựng sẵn được tin sẵn. Lớp cách ly cấp hệ điều hành để dành cho sau nếu cần.
+- **Khi công cụ không áp được đúng quy định (người dùng đã quyết):** dùng mức gần nhất công cụ hỗ trợ; sau khi worker chạy xong, chương trình tự kiểm tra có thay đổi nào ngoài worktree không, có thì loại kết quả và báo người dùng. Ngưỡng tối thiểu: công cụ nào không chặn được việc ghi file ra ngoài worktree thì không được giao việc; điều này được bảo đảm bằng `capo tool check <tên>` (xác minh cách ly theo băm file khai báo), chỉ `claude` dựng sẵn được tin sẵn. Lớp cách ly cấp hệ điều hành để dành cho sau nếu cần.
 
 ### 6.4b Thư viện mới (người dùng đã quyết)
 - Khi viết plan, Claude liệt kê các thư viện/gói cần thêm; người dùng duyệt danh sách này cùng plan.
@@ -117,10 +117,10 @@ Việc 4  Test tích hợp      giao cho: claude-opus    chờ: 2, 3
 Nếu PM phán đoán cho rằng plan cần đổi (thêm/bỏ/đổi việc), chương trình dừng nhánh liên quan và hỏi người dùng. Không tự sửa plan đã duyệt.
 
 ### 6.6 Nhật ký sự kiện
-Một file nối tiếp, mỗi dòng một sự kiện, tối thiểu có: thời điểm, id việc, loại sự kiện (bắt đầu, xong, hỏng, review qua/không qua, gộp, cần quyền, chờ người dùng…), vai trò (worker / PM phán đoán / chương trình), công cụ, model (hoặc "không rõ"), tóm tắt. Đây là hợp đồng dữ liệu với dự án làng, kể cả tab agent team sau này.
+Một file nối tiếp, mỗi dòng một sự kiện, tối thiểu có: thời điểm, id việc, loại sự kiện (bắt đầu, xong, hỏng, review qua/không qua, gộp, cần quyền, chờ người dùng…), vai trò (worker / PM phán đoán / chương trình), công cụ, model (hoặc "không rõ"), tóm tắt. Đây là hợp đồng dữ liệu với dự án màn theo dõi, kể cả tab agent team sau này.
 
 ### 6.7 Hỏi người dùng
-Khi cần người dùng (cần quyền, review hỏng quá giới hạn, plan cần đổi), chương trình phải làm cho người dùng biết. Cách báo ở bản đầu do người dựng chọn (ví dụ thông báo macOS + trạng thái trong dòng lệnh); làng sẽ hiện thành "cổng sáng đèn" sau.
+Khi cần người dùng (cần quyền, review hỏng quá giới hạn, plan cần đổi), chương trình phải làm cho người dùng biết. Cách báo ở bản đầu do người dựng chọn (ví dụ thông báo macOS + trạng thái trong dòng lệnh); màn theo dõi sẽ hiện thành "cổng sáng đèn" sau.
 
 ## 7. Ràng buộc
 

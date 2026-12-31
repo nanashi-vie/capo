@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { stateDir } from './paths.js';
 
 export function git(cwd: string, args: string[]): string {
   try {
@@ -36,7 +37,7 @@ export function ensureExcluded(repoRoot: string, pattern: string): void {
 
 const featOf = (slug: string) => `feat/${slug}`;
 const taskBranch = (slug: string, id: number) => `wt/${slug}/task-${id}`;
-const wtRoot = (repoRoot: string, slug: string) => join(repoRoot, '.konoha', 'worktrees', slug);
+const wtRoot = (repoRoot: string, slug: string) => stateDir(repoRoot, 'worktrees', slug);
 
 export function integrationWorktree(repoRoot: string, slug: string): string {
   const path = join(wtRoot(repoRoot, slug), '_integration');
@@ -122,7 +123,7 @@ export function mergeFeatIntoDev(repoRoot: string, feat: string, integration: st
     throw new Error(`Nhánh ${integration} đang checkout ở ${wt} và có thay đổi chưa commit`);
   }
   if (!wt) {
-    wt = join(repoRoot, '.konoha', 'worktrees', '_dev');
+    wt = stateDir(repoRoot, 'worktrees', '_dev');
     mkdirSync(dirname(wt), { recursive: true });
     git(repoRoot, ['worktree', 'add', wt, integration]);
     temporary = true;

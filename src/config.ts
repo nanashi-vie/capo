@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { STATE_DIR, stateDir } from './paths.js';
 
 export interface Config {
   maxParallel: number;
@@ -32,15 +32,15 @@ function readJson(path: string): Record<string, unknown> | null {
 }
 
 export function loadConfig(repoRoot: string): Config {
-  const raw = readJson(join(repoRoot, '.konoha', 'config.json'));
+  const raw = readJson(stateDir(repoRoot, 'config.json'));
   if (!raw || typeof raw.testCommand !== 'string' || raw.testCommand === '') {
-    throw new Error('Thiếu "testCommand" trong .konoha/config.json');
+    throw new Error(`Thiếu "testCommand" trong ${STATE_DIR}/config.json`);
   }
   return { ...DEFAULT_CONFIG, ...raw, testCommand: raw.testCommand } as Config;
 }
 
 export function loadPolicy(repoRoot: string, config: Config): Policy {
-  const raw = readJson(join(repoRoot, '.konoha', 'permissions.json'));
+  const raw = readJson(stateDir(repoRoot, 'permissions.json'));
   const allow = raw?.allowCommands;
   if (Array.isArray(allow) && allow.every((x) => typeof x === 'string')) {
     return { allowCommands: allow as string[] };

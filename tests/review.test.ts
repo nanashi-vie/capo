@@ -40,7 +40,7 @@ describe('buildReviewPrompt', () => {
 describe('runReview', () => {
   it('runs the review mode and returns verdict and model', async () => {
     const root = makeRepo();
-    ensureExcluded(root, '.konoha/');
+    ensureExcluded(root, '.capo/');
     ensureBranches(root, 'main', 'dev', 'feat/x');
     const wt = createTaskWorktree(root, 'x', 1);
     const adapter = fakeAdapter('fake', 'none', { review: true });

@@ -8,7 +8,7 @@ import { makeRepo } from '../helpers/tmpRepo.js';
 
 describe('no adapter emits forbidden flags', () => {
   it('holds for every loaded adapter and mode', () => {
-    const { adapters } = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'konoha-home-')));
+    const { adapters } = loadAdapters(makeRepo(), mkdtempSync(join(tmpdir(), 'capo-home-')));
     expect(adapters.size).toBeGreaterThan(0);
     for (const a of adapters.values()) {
       for (const mode of ['work', 'review'] as const) {

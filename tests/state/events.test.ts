@@ -7,7 +7,7 @@ import { runDir } from '../../src/state/store.js';
 
 describe('events', () => {
   it('appends one JSON line per event and reads them back', () => {
-    const root = mkdtempSync(join(tmpdir(), 'konoha-ev-'));
+    const root = mkdtempSync(join(tmpdir(), 'capo-ev-'));
     const base = { run: 'demo', type: 'run_started' as const, taskId: null, role: 'program' as const,
       tool: null, modelRequested: null, model: null, summary: 'x' };
     appendEvent(root, base);
@@ -19,6 +19,6 @@ describe('events', () => {
     expect(lines).toHaveLength(2);
   });
   it('readEvents returns [] when no log', () => {
-    expect(readEvents(mkdtempSync(join(tmpdir(), 'konoha-ev-')), 'none')).toEqual([]);
+    expect(readEvents(mkdtempSync(join(tmpdir(), 'capo-ev-')), 'none')).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { makeRepo } from './helpers/tmpRepo.js';
 
 function integ() {
   const root = makeRepo();
-  ensureExcluded(root, '.konoha/');
+  ensureExcluded(root, '.capo/');
   ensureBranches(root, 'main', 'dev', 'feat/x');
   return integrationWorktree(root, 'x');
 }

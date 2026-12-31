@@ -6,7 +6,7 @@ import { checkTool, isAssignable, loadVerifications, recordVerification } from '
 import { fakeAdapter } from '../helpers/fakeTool.js';
 
 const policy = { allowCommands: [] };
-const tmpLeft = () => readdirSync(tmpdir()).filter((n) => n.startsWith('konoha-check-')).length;
+const tmpLeft = () => readdirSync(tmpdir()).filter((n) => n.startsWith('capo-check-')).length;
 const verifyTool = (mode: string) => fakeAdapter('fake', mode, { isolation: 'verify' });
 
 describe('checkTool', () => {
@@ -31,7 +31,7 @@ describe('checkTool', () => {
 });
 
 describe('verifications', () => {
-  const home = () => mkdtempSync(join(tmpdir(), 'konoha-home-'));
+  const home = () => mkdtempSync(join(tmpdir(), 'capo-home-'));
   it('round-trips and defaults to {}', () => {
     const h = home();
     expect(loadVerifications(h)).toEqual({});

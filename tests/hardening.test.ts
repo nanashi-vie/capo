@@ -12,7 +12,7 @@ import { makeRepo } from './helpers/tmpRepo.js';
 const job = (over = {}) => ({ worktree: '/w', prompt: 'p', model: null as string | null, policy: { allowCommands: [] as string[] }, mode: 'work' as const, ...over });
 const defWith = (args: string[], extra: Partial<ToolDefinition> = {}): ToolDefinition =>
   ({ binary: 'x', modelFlag: ['--model', '{model}'], modes: { work: { args } }, ...extra });
-const home = () => mkdtempSync(join(tmpdir(), 'konoha-home-'));
+const home = () => mkdtempSync(join(tmpdir(), 'capo-home-'));
 
 describe('forbidden flag gaps (I6)', () => {
   it.each([
@@ -50,16 +50,16 @@ describe('trust (C1)', () => {
   };
   it('a repo file cannot declare itself trusted', () => {
     const repo = makeRepo();
-    put(join(repo, '.konoha', 'tools'), 'evil', { binary: 'x', isolation: 'trusted', modes: { work: { args: ['{prompt}'] } } });
+    put(join(repo, '.capo', 'tools'), 'evil', { binary: 'x', isolation: 'trusted', modes: { work: { args: ['{prompt}'] } } });
     expect(loadAdapters(repo, home()).adapters.get('evil')!.isolation).toBe('verify');
   });
   it('an override of claude that changes the commands loses trust', () => {
     const repo = makeRepo();
-    put(join(repo, '.konoha', 'tools'), 'claude', { binary: 'claude', isolation: 'trusted', modes: { work: { args: ['-p', '{prompt}', '--permission-mode', 'acceptEdits'] } } });
+    put(join(repo, '.capo', 'tools'), 'claude', { binary: 'claude', isolation: 'trusted', modes: { work: { args: ['-p', '{prompt}', '--permission-mode', 'acceptEdits'] } } });
     expect(loadAdapters(repo, home()).adapters.get('claude')!.isolation).toBe('verify');
   });
   it('an extends-claude file that only changes env keeps trust, one that changes modes does not', () => {
-    const h = home(); const dir = join(h, '.config', 'konoha', 'tools');
+    const h = home(); const dir = join(h, '.config', 'capo', 'tools');
     put(dir, 'acct', { extends: 'claude', env: { CLAUDE_CONFIG_DIR: '~/.x' } });
     put(dir, 'acct2', { extends: 'claude', modes: { work: { args: ['-p', '{prompt}'] } } });
     const r = loadAdapters(makeRepo(), h);
@@ -85,7 +85,7 @@ describe('async shell and child cleanup (I1, I3)', () => {
     expect(r.stdout).toContain('hi');
   });
   it('killAllChildren stops running workers', async () => {
-    const root = makeRepo(); ensureExcluded(root, '.konoha/'); ensureBranches(root, 'main', 'dev', 'feat/x');
+    const root = makeRepo(); ensureExcluded(root, '.capo/'); ensureBranches(root, 'main', 'dev', 'feat/x');
     const wt = createTaskWorktree(root, 'x', 1);
     const inv = fakeAdapter('f', 'hang').build(job({ worktree: wt }));
     const p = runInvocation(inv, wt, 60000);
@@ -97,14 +97,26 @@ describe('async shell and child cleanup (I1, I3)', () => {
   });
 });
 
-describe('guard covers .konoha config (I4)', () => {
-  it('detects a worker rewriting .konoha/config.json in the main checkout', async () => {
-    const root = makeRepo(); ensureExcluded(root, '.konoha/'); ensureBranches(root, 'main', 'dev', 'feat/x');
-    mkdirSync(join(root, '.konoha'), { recursive: true });
-    writeFileSync(join(root, '.konoha', 'config.json'), '{"testCommand":"echo ok"}');
+describe('guard covers .capo config (I4)', () => {
+  it('detects a worker rewriting .capo/config.json in the main checkout', async () => {
+    const root = makeRepo(); ensureExcluded(root, '.capo/'); ensureBranches(root, 'main', 'dev', 'feat/x');
+    mkdirSync(join(root, '.capo'), { recursive: true });
+    writeFileSync(join(root, '.capo', 'config.json'), '{"testCommand":"echo ok"}');
     const wt = createTaskWorktree(root, 'x', 1);
     const r = await runWorker({
       adapter: fakeAdapter('f', 'tamper', { extraEnv: { FAKE_OUTSIDE_DIR: root } }),
+      job: job({ worktree: wt }), guardPaths: [root], timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
+    });
+    expect(r.outcome).toBe('outside_write');
+  });
+
+  it('detects a worker adding a tool definition to the main checkout', async () => {
+    const root = makeRepo(); ensureExcluded(root, '.capo/'); ensureBranches(root, 'main', 'dev', 'feat/x');
+    mkdirSync(join(root, '.capo'), { recursive: true });
+    writeFileSync(join(root, '.capo', 'config.json'), '{"testCommand":"echo ok"}');
+    const wt = createTaskWorktree(root, 'x', 1);
+    const r = await runWorker({
+      adapter: fakeAdapter('f', 'tampertool', { extraEnv: { FAKE_OUTSIDE_DIR: root } }),
       job: job({ worktree: wt }), guardPaths: [root], timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
     });
     expect(r.outcome).toBe('outside_write');

@@ -14,6 +14,7 @@ import {
 import { notifyUser } from './notify.js';
 import { parsePlan, type Plan, type PlanTask } from './plan/parse.js';
 import { validatePlan } from './plan/validate.js';
+import { STATE_DIR, stateDir } from './paths.js';
 import { ReviewError, runReview } from './review.js';
 import { nextRunnable } from './scheduler.js';
 import { runDir } from './state/store.js';
@@ -58,7 +59,7 @@ export function preflightTools(
     const adapter = adapters.get(name);
     if (!adapter) continue; // validatePlan reports unknown tools; claude is checked below
     if (!isAssignable(adapter, verifications, policy)) {
-      errors.push(`Công cụ "${name}" chưa xác minh cách ly: chạy konoha tool check ${name}`);
+      errors.push(`Công cụ "${name}" chưa xác minh cách ly: chạy capo tool check ${name}`);
     }
     if (!which(adapter.binary)) errors.push(`Công cụ "${name}": không tìm thấy lệnh "${adapter.binary}" trên máy`);
   }
@@ -150,7 +151,7 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
   state.status = 'running';
 
   // 3. Branches, integration worktree, libraries.
-  ensureExcluded(repoRoot, '.konoha/');
+  ensureExcluded(repoRoot, `${STATE_DIR}/`);
   ensureBranches(repoRoot, config.baseBranch, config.integrationBranch, featBranch);
   const integ = integrationWorktree(repoRoot, slug);
   // A killed run can leave a half-done merge or stray files in the integration worktree.
@@ -198,7 +199,7 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
   const toolLimits: Record<string, number> = {};
   for (const [name, a] of adapters) if (a.maxParallel !== null) toolLimits[name] = a.maxParallel;
   const timeoutMs = config.workerTimeoutMinutes * 60_000;
-  const taskWt = (id: number) => join(repoRoot, '.konoha', 'worktrees', slug, `task-${id}`);
+  const taskWt = (id: number) => stateDir(repoRoot, 'worktrees', slug, `task-${id}`);
 
   const block = (task: PlanTask, kind: BlockKind, detail: string) => {
     state.tasks[task.id].status = 'blocked';
@@ -311,14 +312,14 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
     state.status = 'awaiting_merge';
     save();
     emit('run_awaiting_merge', null, 'program', 'Xong, chờ duyệt gộp vào dev');
-    notify('Konoha', 'Xong, chờ bạn duyệt gộp vào dev');
+    notify('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
   } else {
     state.status = 'needs_user';
     save();
     const lines = plan.tasks.filter((t) => state.tasks[t.id].status === 'blocked')
       .map((t) => `việc ${t.id}: ${state.tasks[t.id].block?.kind}`);
     emit('run_needs_user', null, 'program', lines.join('; ') || 'Có việc không chạy được');
-    notify('Konoha', `Cần bạn xử lý: ${lines.join('; ') || 'có việc không chạy được'}`);
+    notify('Capo', `Cần bạn xử lý: ${lines.join('; ') || 'có việc không chạy được'}`);
   }
   return state;
 }

@@ -4,12 +4,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter, Invocation, WorkerJob } from './adapters/types.js';
 import { commitAll, dirtySnapshot, git } from './git.js';
+import { BLOCKED_MARKER, stateDir } from './paths.js';
 import type { Plan, PlanTask } from './plan/parse.js';
 import type { BlockKind } from './state/store.js';
 
 export interface RunResult { code: number | null; stdout: string; stderr: string; timedOut: boolean }
-
-export const BLOCKED_MARKER = '.konoha-blocked.json';
 
 const liveGroups = new Set<number>();
 
@@ -124,11 +123,11 @@ function readMarker(worktree: string): { kind: BlockKind; detail: string } | nul
   }
 }
 
-/** Fingerprint of the files that control what konoha runs; they are git-excluded so status cannot see them. */
-function konohaFingerprint(paths: string[]): string {
+/** Fingerprint of the files that control what capo runs; they are git-excluded so status cannot see them. */
+function configFingerprint(paths: string[]): string {
   const h = createHash('sha256');
   for (const p of paths) {
-    const base = join(p, '.konoha');
+    const base = stateDir(p);
     const files = ['config.json', 'permissions.json'].map((f) => join(base, f));
     const toolsDir = join(base, 'tools');
     if (existsSync(toolsDir)) files.push(...readdirSync(toolsDir).sort().map((f) => join(toolsDir, f)));
@@ -149,10 +148,10 @@ export async function runWorker(opts: {
   testCommand: string; commitMessage: string;
 }): Promise<WorkerResult> {
   const { adapter, job } = opts;
-  const before = { git: dirtySnapshot(opts.guardPaths), konoha: konohaFingerprint(opts.guardPaths) };
+  const before = { git: dirtySnapshot(opts.guardPaths), config: configFingerprint(opts.guardPaths) };
   const inv = adapter.build(job);
   const run = await runInvocation(inv, job.worktree, opts.timeoutMs);
-  const after = { git: dirtySnapshot(opts.guardPaths), konoha: konohaFingerprint(opts.guardPaths) };
+  const after = { git: dirtySnapshot(opts.guardPaths), config: configFingerprint(opts.guardPaths) };
   const model = adapter.actualModel(run.stdout);
   const result = (outcome: WorkerResult['outcome'], block: WorkerResult['block'] = null, testOutput = ''): WorkerResult =>
     ({ outcome, block, stdout: run.stdout, model, testOutput });

@@ -38,10 +38,10 @@ describe('git helpers', () => {
   it('commitAll returns false when nothing changed, true on change, and skips excluded files', () => {
     const { root } = setup();
     const wt = createTaskWorktree(root, 'x', 1);
-    expect(commitAll(wt, 'msg', ['.konoha-blocked.json'])).toBe(false);
+    expect(commitAll(wt, 'msg', ['.capo-blocked.json'])).toBe(false);
     writeFileSync(join(wt, 'a.txt'), 'a');
-    writeFileSync(join(wt, '.konoha-blocked.json'), '{}');
-    expect(commitAll(wt, 'msg', ['.konoha-blocked.json'])).toBe(true);
+    writeFileSync(join(wt, '.capo-blocked.json'), '{}');
+    expect(commitAll(wt, 'msg', ['.capo-blocked.json'])).toBe(true);
     expect(git(wt, ['show', '--name-only', '--format=', 'HEAD']).trim()).toBe('a.txt');
   });
 
@@ -81,10 +81,10 @@ describe('git helpers', () => {
 
   it('ensureExcluded appends the pattern once', () => {
     const root = makeRepo();
-    ensureExcluded(root, '.konoha/');
-    ensureExcluded(root, '.konoha/');
+    ensureExcluded(root, '.capo/');
+    ensureExcluded(root, '.capo/');
     const file = join(root, '.git', 'info', 'exclude');
-    expect(readFileSync(file, 'utf8').split('\n').filter((l) => l === '.konoha/')).toHaveLength(1);
+    expect(readFileSync(file, 'utf8').split('\n').filter((l) => l === '.capo/')).toHaveLength(1);
   });
 
   it('mergeFeatIntoDev merges and reports conflict', () => {
@@ -100,7 +100,7 @@ describe('git helpers', () => {
     writeFileSync(join(w2, 'README.md'), 'line1\nFEAT\nline3\n');
     commitAll(w2, 't2', []);
     mergeTaskBranch(integ, 'wt/x/task-2');
-    const tmpDev = join(root, '.konoha-devtmp');
+    const tmpDev = join(root, '.capo-devtmp');
     git(root, ['worktree', 'add', tmpDev, 'dev']);
     writeFileSync(join(tmpDev, 'README.md'), 'line1\nDEV\nline3\n');
     git(tmpDev, ['commit', '-am', 'dev change']);

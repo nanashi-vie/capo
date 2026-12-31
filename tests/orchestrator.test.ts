@@ -26,8 +26,8 @@ const FOUR: T[] = [{ id: 1 }, { id: 2, wait: '1' }, { id: 3, wait: '1' }, { id: 
 
 function project(text: string, maxParallel = 3) {
   const root = makeRepo();
-  mkdirSync(join(root, '.konoha'), { recursive: true });
-  writeFileSync(join(root, '.konoha', 'config.json'), JSON.stringify({ testCommand: 'echo ok', maxParallel }));
+  mkdirSync(join(root, '.capo'), { recursive: true });
+  writeFileSync(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand: 'echo ok', maxParallel }));
   mkdirSync(join(root, dirname(PLAN_PATH)), { recursive: true });
   writeFileSync(join(root, PLAN_PATH), text);
   return root;
@@ -41,9 +41,9 @@ function deps(over: Partial<RunDeps> & { env?: Record<string, string>; fakeOpts?
   const review = vi.fn(async () => PASS) as unknown as typeof runReview & ReturnType<typeof vi.fn>;
   const notify = vi.fn();
   return { adapters, verifications: {}, review, notify, which: () => true,
-    home: mkdtempSync(join(tmpdir(), 'konoha-home-')), ...rest } as RunDeps & { review: ReturnType<typeof vi.fn>; notify: ReturnType<typeof vi.fn> };
+    home: mkdtempSync(join(tmpdir(), 'capo-home-')), ...rest } as RunDeps & { review: ReturnType<typeof vi.fn>; notify: ReturnType<typeof vi.fn> };
 }
-const logFile = () => join(mkdtempSync(join(tmpdir(), 'konoha-log-')), 'log.jsonl');
+const logFile = () => join(mkdtempSync(join(tmpdir(), 'capo-log-')), 'log.jsonl');
 function readLog(file: string) {
   return readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { task: string; event: string; t: number });
 }
@@ -66,6 +66,7 @@ describe('runPlan', () => {
     expect(git(root, ['rev-parse', 'dev']).trim()).toBe(git(root, ['rev-parse', 'main']).trim());
     expect(devBefore).toBeNull();
     expect(d.notify).toHaveBeenCalledTimes(1);
+    expect(d.notify).toHaveBeenCalledWith('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
   });
 
   it('runs independent tasks in parallel and waits for dependencies', async () => {
@@ -124,7 +125,7 @@ describe('runPlan', () => {
     const state = await runPlan(root, PLAN_PATH, deps());
     const kinds = [2, 3].map((id) => state.tasks[id].status === 'merged' ? 'merged' : state.tasks[id].block?.kind);
     expect(kinds.sort()).toEqual(['merge_conflict', 'merged']);
-    expect(git(join(root, '.konoha', 'worktrees', 'demo', '_integration'), ['status', '--porcelain']).trim()).toBe('');
+    expect(git(join(root, '.capo', 'worktrees', 'demo', '_integration'), ['status', '--porcelain']).trim()).toBe('');
   });
 
   it('preflight rejects unknown, unverified and missing-binary tools with one error and no branches', async () => {
@@ -186,8 +187,8 @@ describe('runPlan', () => {
 
   it('records tool_overridden when a repo file shadows a built-in', async () => {
     const root = project(planText([{ id: 1, tool: 'claude' }]));
-    mkdirSync(join(root, '.konoha', 'tools'), { recursive: true });
-    writeFileSync(join(root, '.konoha', 'tools', 'claude.json'),
+    mkdirSync(join(root, '.capo', 'tools'), { recursive: true });
+    writeFileSync(join(root, '.capo', 'tools', 'claude.json'),
       JSON.stringify(fakeDefinition('write', { review: true, isolation: 'verify' })));
     const d = deps();
     delete d.adapters;
@@ -244,7 +245,7 @@ describe('resume and run safety', () => {
 
   it('refuses a second concurrent run but ignores a stale lock (I1)', async () => {
     const root = project(planText([{ id: 1 }]));
-    const lock = join(root, '.konoha', 'runs', 'demo', 'lock');
+    const lock = join(root, '.capo', 'runs', 'demo', 'lock');
     mkdirSync(join(lock, '..'), { recursive: true });
     writeFileSync(lock, String(process.pid));
     await expect(runPlan(root, PLAN_PATH, deps())).rejects.toThrow(/đang chạy/);
@@ -256,7 +257,7 @@ describe('resume and run safety', () => {
     const log = logFile();
     const root = project(planText([{ id: 1 }]));
     await runPlan(root, PLAN_PATH, deps({ env: { FAKE_LOG: log } }));
-    const integ = join(root, '.konoha', 'worktrees', 'demo', '_integration');
+    const integ = join(root, '.capo', 'worktrees', 'demo', '_integration');
     git(root, ['branch', 'wt/demo/task-1', git(root, ['rev-parse', 'feat/demo^2']).trim()]);
     writeFileSync(join(integ, 'junk.txt'), 'leftover');
     const s = loadState(root, 'demo')!;
@@ -278,14 +279,14 @@ describe('deferred minors', () => {
   });
   it('M1: rejects a bad reviewModel during preflight', async () => {
     const root = project(planText([{ id: 1 }]));
-    writeFileSync(join(root, '.konoha', 'config.json'), JSON.stringify({ testCommand: 'echo ok', reviewModel: 'a b' }));
+    writeFileSync(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand: 'echo ok', reviewModel: 'a b' }));
     await expect(runPlan(root, PLAN_PATH, deps())).rejects.toThrow(/tên model/);
     expect(branches(root)).not.toContain('dev');
   });
   it('M2: a tool with a load error is reported once, with its real cause', async () => {
     const root = project(planText([{ id: 1, tool: 'broken' }]));
-    mkdirSync(join(root, '.konoha', 'tools'), { recursive: true });
-    writeFileSync(join(root, '.konoha', 'tools', 'broken.json'), '{bad');
+    mkdirSync(join(root, '.capo', 'tools'), { recursive: true });
+    writeFileSync(join(root, '.capo', 'tools', 'broken.json'), '{bad');
     const d = deps();
     delete d.adapters;
     const err = await runPlan(root, PLAN_PATH, d).then(() => '', (e: Error) => e.message);
