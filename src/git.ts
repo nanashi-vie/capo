@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { stateDir } from './paths.js';
 
 export function git(cwd: string, args: string[]): string {
@@ -46,6 +46,23 @@ export function integrationWorktree(repoRoot: string, slug: string): string {
     git(repoRoot, ['worktree', 'add', path, featOf(slug)]);
   }
   return path;
+}
+
+/** Where merges are tried and tested. Detached, so nothing that happens here moves feat/<slug>. */
+export function testWorktree(repoRoot: string, slug: string): string {
+  const path = join(wtRoot(repoRoot, slug), '_test');
+  if (!existsSync(path)) {
+    mkdirSync(wtRoot(repoRoot, slug), { recursive: true });
+    git(repoRoot, ['worktree', 'add', '--detach', path, featOf(slug)]);
+  }
+  return path;
+}
+
+/** Drops a half-done merge, edits and stray files. Ignored files, such as installed libraries, stay. */
+export function resetWorktree(worktree: string, ref: string): void {
+  try { git(worktree, ['merge', '--abort']); } catch { /* no merge in progress */ }
+  git(worktree, ['reset', '--hard', ref]);
+  git(worktree, ['clean', '-fd']);
 }
 
 export function removeTaskWorktree(repoRoot: string, slug: string, taskId: number): void {
@@ -102,8 +119,18 @@ export function undoLastMerge(integrationWt: string): void {
 
 export function dirtySnapshot(paths: string[]): Record<string, string> {
   const snap: Record<string, string> = {};
-  for (const p of paths) snap[p] = git(p, ['status', '--porcelain']);
+  for (const p of paths) snap[p] = git(p, ['-c', 'core.quotePath=false', 'status', '--porcelain']);
   return snap;
+}
+
+/** Files whose status differs between two snapshots, relative to `root`. */
+export function changedFiles(root: string, before: Record<string, string>, after: Record<string, string>): string[] {
+  const lines = (s: string | undefined) => (s ?? '').split('\n').filter((l) => l !== '');
+  return Object.keys(after).flatMap((p) => {
+    const [old, now] = [lines(before[p]), lines(after[p])];
+    const changed = [...old.filter((l) => !now.includes(l)), ...now.filter((l) => !old.includes(l))];
+    return [...new Set(changed.map((l) => join(relative(root, p), l.slice(3))))];
+  });
 }
 
 function checkedOutPath(repoRoot: string, branch: string): string | null {

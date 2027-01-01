@@ -5,7 +5,7 @@ import { runDir } from './store.js';
 export type EventType =
   | 'run_started' | 'libraries_installed' | 'task_started' | 'worker_finished'
   | 'review_passed' | 'review_failed' | 'task_merged' | 'task_blocked' | 'run_awaiting_merge'
-  | 'run_needs_user' | 'run_merged_to_dev' | 'tool_overridden';
+  | 'run_needs_user' | 'run_merged_to_dev' | 'tool_overridden' | 'config_restored';
 
 export interface CapoEvent {
   ts: string;

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  git, ensureBranches, ensureExcluded, integrationWorktree, createTaskWorktree,
-  commitAll, mergeTaskBranch, undoLastMerge, dirtySnapshot, mergeFeatIntoDev,
+  git, ensureBranches, ensureExcluded, integrationWorktree, createTaskWorktree, resetWorktree, testWorktree,
+  commitAll, mergeTaskBranch, undoLastMerge, dirtySnapshot, changedFiles, mergeFeatIntoDev,
 } from '../src/git.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 
@@ -60,6 +60,21 @@ describe('git helpers', () => {
     expect(git(integ, ['status', '--porcelain']).trim()).toBe('');
   });
 
+  it('testWorktree tries a merge without moving the feature branch, and resetWorktree drops it', () => {
+    const { root } = setup();
+    const wt = createTaskWorktree(root, 'x', 1);
+    writeFileSync(join(wt, 'a.txt'), 'a');
+    commitAll(wt, 'task 1', []);
+    const before = git(root, ['rev-parse', 'feat/x']);
+    const test = testWorktree(root, 'x');
+    expect(mergeTaskBranch(test, 'wt/x/task-1')).toBe('merged');
+    writeFileSync(join(test, 'stray.txt'), 's');
+    expect(git(root, ['rev-parse', 'feat/x'])).toBe(before);
+    resetWorktree(test, 'feat/x');
+    expect(git(test, ['rev-parse', 'HEAD'])).toBe(before);
+    expect(git(test, ['status', '--porcelain'])).toBe('');
+    expect(testWorktree(root, 'x')).toBe(test);
+  });
   it('undoLastMerge restores previous head', () => {
     const { root, integ } = setup();
     const before = git(integ, ['rev-parse', 'HEAD']);
@@ -77,6 +92,17 @@ describe('git helpers', () => {
     const before = dirtySnapshot([root]);
     writeFileSync(join(root, 'stray.txt'), 'x');
     expect(dirtySnapshot([root])).not.toEqual(before);
+  });
+
+  it('changedFiles names files relative to the main checkout, whichever checkout they are in', () => {
+    const root = makeRepo();
+    const sub = join(root, 'wt');
+    git(root, ['worktree', 'add', sub, '-b', 'other']);
+    writeFileSync(join(root, 'cũ.txt'), 'already dirty');
+    const before = dirtySnapshot([root, sub]);
+    writeFileSync(join(root, 'README.md'), 'edited');
+    writeFileSync(join(sub, 'mới.txt'), 'x');
+    expect(changedFiles(root, before, dirtySnapshot([root, sub]))).toEqual(['README.md', 'wt/mới.txt']);
   });
 
   it('ensureExcluded appends the pattern once', () => {

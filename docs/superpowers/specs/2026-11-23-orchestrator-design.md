@@ -98,7 +98,7 @@ Việc 4  Test tích hợp      giao cho: claude-opus    chờ: 2, 3
 3. Gọi công cụ được chỉ định ở chế độ không tương tác, với cấu hình quyền hẹp.
 4. Thu kết quả (diff, kết quả test, đầu ra của công cụ).
 5. Gọi phiên PM phán đoán để review theo spec và plan.
-6. Review qua → gộp vào `feat/<tên-task>`, chạy test. Không qua → giao lại cho worker kèm nhận xét (giới hạn số lần, mặc định 2), quá giới hạn thì dừng việc đó và hỏi người dùng.
+6. Review qua → gộp thử và chạy test trong worktree thử riêng, mỗi lần một việc; test qua thì mới đưa `feat/<tên-task>` tới bản đã gộp, nên nhánh này luôn là code đã qua test (người dùng đã duyệt, 2027-01-01). Không qua → giao lại cho worker kèm nhận xét (giới hạn số lần, mặc định 2), quá giới hạn thì dừng việc đó và hỏi người dùng.
 
 ### 6.4 Quyền
 - Một file quy định quyền chung; mỗi công cụ có **file khai báo** (JSON) mô tả cách dịch quyền đó sang cờ dòng lệnh/cấu hình của công cụ. Chương trình biên dịch file khai báo thành adapter và áp cùng các cổng an toàn cho mọi công cụ (xem `2026-11-24-tool-adapters-design.md`). Cờ/cấu hình cụ thể của từng công cụ cần kiểm tra khi dựng.
@@ -107,6 +107,7 @@ Việc 4  Test tích hợp      giao cho: claude-opus    chờ: 2, 3
 - Worker cần quyền vượt mức → việc đó chuyển sang trạng thái "cần quyền: …", dừng riêng việc đó, hỏi người dùng.
 - Không dùng chế độ bỏ qua mọi quyền của bất kỳ công cụ nào.
 - **Khi công cụ không áp được đúng quy định (người dùng đã quyết):** dùng mức gần nhất công cụ hỗ trợ; sau khi worker chạy xong, chương trình tự kiểm tra có thay đổi nào ngoài worktree không, có thì loại kết quả và báo người dùng. Ngưỡng tối thiểu: công cụ nào không chặn được việc ghi file ra ngoài worktree thì không được giao việc; điều này được bảo đảm bằng `capo tool check <tên>` (xác minh cách ly theo băm file khai báo), chỉ `claude` dựng sẵn được tin sẵn. Lớp cách ly cấp hệ điều hành để dành cho sau nếu cần.
+- **Khi cấu hình của `capo` bị đổi lúc đang chạy (người dùng đã quyết, 2027-01-01):** tự khôi phục về bản lúc bắt đầu chạy và cất bản bị đổi vào `.capo/runs/<slug>/tampered/`, để lần chạy sau không tin cấu hình do worker viết. Mọi worker đang chạy lúc đó đều bị chặn `outside_write`, vì không biết chắc worker nào đã sửa.
 
 ### 6.4b Thư viện mới (người dùng đã quyết)
 - Khi viết plan, Claude liệt kê các thư viện/gói cần thêm; người dùng duyệt danh sách này cùng plan.

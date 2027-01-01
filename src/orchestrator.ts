@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isAssignable, loadVerifications, type Verification } from './adapters/verify.js';
@@ -9,8 +9,9 @@ import { loadConfig, loadPolicy, type Config, type Policy } from './config.js';
 import { installLibraries } from './deps.js';
 import {
   createTaskWorktree, ensureBranches, ensureExcluded, integrationWorktree, mergeFeatIntoDev,
-  mergeTaskBranch, removeTaskWorktree, undoLastMerge, git,
+  mergeTaskBranch, removeTaskWorktree, resetWorktree, testWorktree, undoLastMerge, git,
 } from './git.js';
+import { ConfigGuard, describeIncidents } from './guard.js';
 import { notifyUser } from './notify.js';
 import { parsePlan, type Plan, type PlanTask } from './plan/parse.js';
 import { validatePlan } from './plan/validate.js';
@@ -20,9 +21,9 @@ import { nextRunnable } from './scheduler.js';
 import { runDir } from './state/store.js';
 import { appendEvent, type EventType } from './state/events.js';
 import {
-  initState, loadState, recoverInterrupted, saveState, type BlockKind, type RunState,
+  initState, loadState, recoverInterrupted, saveState, type BlockKind, type RunState, type TaskState,
 } from './state/store.js';
-import { buildBrief, installSignalHandlers, runShell, runWorker } from './worker.js';
+import { buildBrief, installSignalHandlers, interruptHooks, runShell, runWorker } from './worker.js';
 
 export interface RunDeps {
   review?: typeof runReview;
@@ -95,27 +96,63 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+const lockFile = (repoRoot: string, slug: string) => join(runDir(repoRoot, slug), 'lock');
+
+/** Runs in this repo whose process is still alive; `config` is the fingerprint of the config they started with. */
+function liveRuns(repoRoot: string): { slug: string; pid: number; config: string | null }[] {
+  const root = stateDir(repoRoot, 'runs');
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((slug) => {
+    const file = lockFile(repoRoot, slug);
+    if (!existsSync(file)) return [];
+    const [first, config] = readFileSync(file, 'utf8').split('\n');
+    const pid = Number(first);
+    return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? [{ slug, pid, config: config ?? null }] : [];
+  });
+}
+
 export async function runPlan(repoRoot: string, planPath: string, deps: RunDeps = {}): Promise<RunState> {
   installSignalHandlers();
   const absPlan = isAbsolute(planPath) ? planPath : resolve(repoRoot, planPath);
   const slug = parsePlan(readFileSync(absPlan, 'utf8'), planPath).slug;
-  const lock = join(runDir(repoRoot, slug), 'lock');
-  if (existsSync(lock)) {
-    const pid = Number(readFileSync(lock, 'utf8'));
-    if (Number.isInteger(pid) && pidAlive(pid)) throw new Error(`Plan "${slug}" đang chạy (pid ${pid})`);
+  const guard = new ConfigGuard(repoRoot, join(runDir(repoRoot, slug), 'tampered'), (incident) => {
+    const summary = `${incident.files.join(', ')} bị thay đổi khi đang chạy; ${describeIncidents([incident])}`;
+    appendEvent(repoRoot, { run: slug, type: 'config_restored', taskId: null, role: 'program', tool: null,
+      modelRequested: null, model: null, summary });
+    (deps.notify ?? notifyUser)('Capo', summary);
+  });
+  for (const run of liveRuns(repoRoot)) {
+    if (run.slug === slug) throw new Error(`Plan "${slug}" đang chạy (pid ${run.pid})`);
+    // Either a worker of that run changed the config a moment ago, or the user did; that run will put its own version
+    // back, so starting now would trust the change and then fight over it.
+    if (run.config !== null && run.config !== guard.fingerprint()) {
+      throw new Error(`Cấu hình ${STATE_DIR}/ đã khác lúc plan "${run.slug}" đang chạy (pid ${run.pid}) bắt đầu. Đợi plan đó xong rồi chạy lại.`);
+    }
   }
+  const lock = lockFile(repoRoot, slug);
   const acquire = () => {
     mkdirSync(runDir(repoRoot, slug), { recursive: true });
-    writeFileSync(lock, String(process.pid));
+    writeFileSync(lock, `${process.pid}\n${guard.fingerprint()}`);
   };
+  const cleanUp = () => {
+    try {
+      guard.enforce();
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  };
+  interruptHooks.add(cleanUp);
   try {
-    return await runPlanLocked(repoRoot, planPath, deps, acquire);
+    return await runPlanLocked(repoRoot, planPath, deps, acquire, guard);
   } finally {
-    rmSync(lock, { force: true });
+    interruptHooks.delete(cleanUp);
+    cleanUp();
   }
 }
 
-async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, acquire: () => void): Promise<RunState> {
+async function runPlanLocked(
+  repoRoot: string, planPath: string, deps: RunDeps, acquire: () => void, guard: ConfigGuard,
+): Promise<RunState> {
   const home = deps.home ?? homedir();
   const which = deps.which ?? defaultWhich;
   const review = deps.review ?? runReview;
@@ -150,21 +187,25 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
   }
   state.status = 'running';
 
-  // 3. Branches, integration worktree, libraries.
+  // 3. Branches, shared worktrees, libraries.
   ensureExcluded(repoRoot, `${STATE_DIR}/`);
   ensureBranches(repoRoot, config.baseBranch, config.integrationBranch, featBranch);
+  // feat/<slug> is checked out in `integ`. While workers run, capo changes it only in one synchronous step, and runs
+  // nothing in it, so whatever else shows up there was written by a worker.
   const integ = integrationWorktree(repoRoot, slug);
-  // A killed run can leave a half-done merge or stray files in the integration worktree.
-  try { git(integ, ['merge', '--abort']); } catch { /* no merge in progress */ }
-  git(integ, ['reset', '--hard', 'HEAD']);
-  git(integ, ['clean', '-fd']);
+  const testWt = testWorktree(repoRoot, slug);
+  // A killed run can leave a half-done merge or stray files behind.
+  resetWorktree(integ, 'HEAD');
+  resetWorktree(testWt, featBranch);
+  const moveFeatTo = (commit: string) => git(integ, ['merge', '--ff-only', commit]);
   const save = () => saveState(repoRoot, state);
   const emit = (type: EventType, taskId: number | null, role: 'program' | 'worker' | 'judge', summary: string,
     tool: string | null = null, modelRequested: string | null = null, model: string | null = null) =>
     appendEvent(repoRoot, { run: slug, type, taskId, role, tool, modelRequested, model, summary });
 
   if (!state.librariesInstalled) {
-    installLibraries(integ, plan.libraries.map((l) => l.replace(/^\s*`|`\s*$/g, '')));
+    installLibraries(testWt, plan.libraries.map((l) => l.replace(/^\s*`|`\s*$/g, '')));
+    moveFeatTo(git(testWt, ['rev-parse', 'HEAD']).trim());
     state.librariesInstalled = true;
     if (plan.libraries.length > 0) emit('libraries_installed', null, 'program', plan.libraries.join('; '));
   }
@@ -174,22 +215,48 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
     emit('tool_overridden', null, 'program', `Công cụ "${o.tool}" bị thay bởi file ${o.by}`, o.tool);
   }
 
-  // Adopt tasks whose merge reached feat/<slug> but was never recorded (killed before the state was saved).
+  const timeoutMs = config.workerTimeoutMinutes * 60_000;
+
+  /** Returns why the task could not be merged, or null once it is on feat/<slug> and recorded. */
+  const mergeAndTest = async (task: PlanTask, summary: string, model: string | null): Promise<TaskState['block']> => {
+    resetWorktree(testWt, featBranch);
+    if (mergeTaskBranch(testWt, `wt/${slug}/task-${task.id}`) === 'conflict') {
+      return { kind: 'merge_conflict', detail: 'Gộp vào nhánh tổng bị xung đột' };
+    }
+    const merged = git(testWt, ['rev-parse', 'HEAD']).trim();
+    const tests = await runShell(config.testCommand, testWt, timeoutMs);
+    if (tests.code !== 0) {
+      resetWorktree(testWt, featBranch);
+      return { kind: 'tests_failed_after_merge', detail: tests.timedOut ? 'Test sau gộp quá giờ' : `${tests.stdout}${tests.stderr}`.slice(-500) };
+    }
+    moveFeatTo(merged);
+    state.tasks[task.id].status = 'merged';
+    state.tasks[task.id].block = null;
+    delete state.tasks[task.id].reviewed;
+    save();
+    emit('task_merged', task.id, 'program', summary, task.tool, task.model, model);
+    removeTaskWorktree(repoRoot, slug, task.id);
+    return null;
+  };
+  // One at a time: the test worktree is shared, and each merge has to start from what the one before it left.
+  let lastMerge: Promise<unknown> = Promise.resolve();
+  const integrate = (...args: Parameters<typeof mergeAndTest>): ReturnType<typeof mergeAndTest> => {
+    const turn = lastMerge.then(() => mergeAndTest(...args));
+    lastMerge = turn.catch(() => {});
+    return turn;
+  };
+
+  // Adopt tasks that passed review but were not recorded as merged before capo was stopped.
   for (const task of plan.tasks) {
-    if (state.tasks[task.id].status !== 'pending') continue;
+    const { status, reviewed } = state.tasks[task.id];
+    if (status !== 'pending') continue;
+    delete state.tasks[task.id].reviewed;
     const branch = `wt/${slug}/task-${task.id}`;
     let tip: string;
     try { tip = git(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).trim(); } catch { continue; }
     const mergedTips = git(repoRoot, ['log', featBranch, '--merges', '--format=%P']).split('\n').map((l) => l.split(' ')[1]);
-    if (!mergedTips.includes(tip)) continue;
-    const tests = await runShell(config.testCommand, integ, config.workerTimeoutMinutes * 60_000);
-    git(integ, ['clean', '-fd']);
-    if (tests.code === 0) {
-      state.tasks[task.id].status = 'merged';
-      save();
-      emit('task_merged', task.id, 'program', `Việc ${task.id} đã gộp từ lần chạy trước`, task.tool, task.model);
-      removeTaskWorktree(repoRoot, slug, task.id);
-    } else {
+    if (tip !== reviewed && !mergedTips.includes(tip)) continue;
+    if (await integrate(task, `Đã gộp việc ${task.id} làm xong từ lần chạy trước`, null)) {
       try {
         if (git(integ, ['rev-parse', 'HEAD^2']).trim() === tip) undoLastMerge(integ);
       } catch { /* HEAD is not that merge */ }
@@ -198,12 +265,12 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
 
   const toolLimits: Record<string, number> = {};
   for (const [name, a] of adapters) if (a.maxParallel !== null) toolLimits[name] = a.maxParallel;
-  const timeoutMs = config.workerTimeoutMinutes * 60_000;
   const taskWt = (id: number) => stateDir(repoRoot, 'worktrees', slug, `task-${id}`);
 
   const block = (task: PlanTask, kind: BlockKind, detail: string) => {
     state.tasks[task.id].status = 'blocked';
     state.tasks[task.id].block = { kind, detail };
+    delete state.tasks[task.id].reviewed;
     save();
     emit('task_blocked', task.id, 'program', `${kind}: ${detail}`, task.tool, task.model);
   };
@@ -228,11 +295,12 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
 
     let notes: string | null = null;
     for (;;) {
-      // Sibling task worktrees are deliberately not guarded: concurrent workers would see each other's writes.
+      // Sibling task worktrees and the test worktree are deliberately not guarded: workers would be blamed for what
+      // other workers and the tests write there.
       const result = await runWorker({
         adapter,
         job: { worktree: wt, prompt: buildBrief(plan, task, specPath, notes), model: task.model, policy, mode: 'work' },
-        guardPaths: [repoRoot, integ], timeoutMs, testCommand: config.testCommand,
+        guardPaths: [repoRoot, integ], configGuard: guard, timeoutMs, testCommand: config.testCommand,
         commitMessage: `feat: task ${task.id} ${task.name}`,
       });
       emit('worker_finished', task.id, 'worker', `Worker kết thúc: ${result.outcome}`, task.tool, task.model, result.model);
@@ -262,20 +330,10 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
       }
       if (verdict.verdict.verdict === 'pass') {
         emit('review_passed', task.id, 'judge', verdict.verdict.notes || 'Review đạt', 'claude', config.reviewModel, verdict.model);
-        if (mergeTaskBranch(integ, `wt/${slug}/task-${task.id}`) === 'conflict') {
-          return block(task, 'merge_conflict', 'Gộp vào nhánh tổng bị xung đột');
-        }
-        const tests = await runShell(config.testCommand, integ, timeoutMs);
-        git(integ, ['clean', '-fd']);
-        if (tests.code !== 0) {
-          undoLastMerge(integ);
-          return block(task, 'tests_failed_after_merge', tests.timedOut ? 'Test sau gộp quá giờ' : `${tests.stdout}${tests.stderr}`.slice(-500));
-        }
-        ts.status = 'merged';
-        ts.block = null;
+        ts.reviewed = git(wt, ['rev-parse', 'HEAD']).trim();
         save();
-        emit('task_merged', task.id, 'program', `Đã gộp việc ${task.id} vào ${featBranch}`, task.tool, task.model, result.model);
-        removeTaskWorktree(repoRoot, slug, task.id);
+        const failure = await integrate(task, `Đã gộp việc ${task.id} vào ${featBranch}`, result.model);
+        if (failure) block(task, failure.kind, failure.detail);
         return;
       }
       emit('review_failed', task.id, 'judge', verdict.verdict.notes, 'claude', config.reviewModel, verdict.model);

@@ -1,18 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const repo = fileURLToPath(new URL('..', import.meta.url));
+import { buildCli } from './helpers/buildCli.js';
 
 describe('installed command', () => {
   it('runs through an npm link style symlink after a clean build', () => {
-    const copy = mkdtempSync(join(tmpdir(), 'capo-build-'));
-    for (const f of ['package.json', 'tsconfig.json', 'src']) cpSync(join(repo, f), join(copy, f), { recursive: true });
-    symlinkSync(join(repo, 'node_modules'), join(copy, 'node_modules'));
-    execFileSync('npm', ['run', 'build'], { cwd: copy, stdio: 'pipe' });
+    const copy = buildCli();
     const link = join(copy, 'capo');
     symlinkSync(join(copy, 'dist', 'cli.js'), link);
 

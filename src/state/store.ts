@@ -12,6 +12,8 @@ export interface TaskState {
   status: TaskStatus;
   attempts: number;
   block: { kind: BlockKind; detail: string } | null;
+  /** The commit that passed review, until it is merged or blocked. Lets a stopped run go on without redoing the work. */
+  reviewed?: string;
 }
 export type RunStatus = 'running' | 'awaiting_merge' | 'needs_user' | 'merged_to_dev';
 export interface RunState {
