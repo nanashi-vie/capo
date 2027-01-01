@@ -11,5 +11,5 @@ export const agyStep = (i: number, state: string, name: string, info: object) =>
   step_update: { conversation_id: 'c', step_index: i, state, step_type: 'tool', tool_name: name, tool_info: { name, ...info } } });
 export const claudeCall = (id: string, name: string, input: object) => JSON.stringify({ type: 'assistant',
   message: { model: 'claude-sonnet-5-6', content: [{ type: 'text', text: 'ok' }, { type: 'tool_use', id, name, input }] } });
-export const claudeResult = (id: string, content: unknown, is_error?: boolean) => JSON.stringify({ type: 'user',
-  message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] } });
+export const claudeResult = (id: string, content: unknown, is_error?: boolean, tool_use_result?: object) => JSON.stringify({ type: 'user',
+  message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] }, tool_use_result });

@@ -31,6 +31,18 @@ describe('compileStream', () => {
     expect(outcome('t1', 'Permission to use Bash has been denied', true)).toEqual(['unknown']);
   });
 
+  it('claude: a command that went to the background has no result yet', () => {
+    // Real lines of claude 2.1.358, shortened; both of these test runs failed later.
+    const read = compileStream('claude', CLAUDE);
+    const moved = claudeResult('t1', 'start\nCommand did not complete within its 2s timeout and was moved to the background (ID: b9ttl2bun).', false,
+      { stdout: 'start', stderr: '', interrupted: false, backgroundTaskId: 'b9ttl2bun', timedOutAfterMs: 2000 });
+    const asked = claudeResult('t2', 'Command running in background with ID: bzel83y2f.', false,
+      { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bzel83y2f' });
+    const normal = claudeResult('t3', 'ok', false, { stdout: 'ok', stderr: '', interrupted: false });
+    expect([moved, asked, normal].flatMap(read)).toEqual([
+      { type: 'result', id: 't1', outcome: 'unknown' }, { type: 'result', id: 't2', outcome: 'unknown' }, { type: 'result', id: 't3', outcome: 'pass' }]);
+  });
+
   it('ignores the synthetic model and keeps the final text', () => {
     const read = compileStream('claude', CLAUDE);
     expect(read(JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'x' }] } }))).toEqual([]);

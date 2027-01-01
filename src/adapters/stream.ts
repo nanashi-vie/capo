@@ -12,7 +12,11 @@ export interface StreamDef {
   each?: string[];
   /** Paths in `call`, `result` and `tools` start at the item. */
   call: { where: Match[]; id: string[]; name: string[] };
-  result: { where: Match[]; id: string[]; pass: Match[]; fail: Match[] };
+  result: {
+    where: Match[]; id: string[]; pass: Match[]; fail: Match[];
+    /** Paths start at the line. When it holds the command is still running, so there is no outcome yet. */
+    unfinished?: Match[];
+  };
   tools: Record<string, { kind: CallKind; target: string[] }>;
   /** Paths in these two start at the line. */
   model?: Pick;
@@ -103,6 +107,7 @@ export function compileStream(where: string, def: StreamDef): (line: string) => 
   const resultId = path(result.id, '.result.id');
   const passed = proof(result.pass, '.result.pass');
   const failed = proof(result.fail, '.result.fail');
+  const unfinished = proof(result.unfinished ?? [], '.result.unfinished');
   const tools = new Map(Object.entries(object(top.tools, '.tools')).map(([name, raw]) => {
     const t = object(raw, `.tools.${name}`);
     if (!KINDS.includes(t.kind as string)) bad(`.tools.${name}.kind`, `phải là một trong: ${KINDS.join(', ')}`);
@@ -139,7 +144,8 @@ export function compileStream(where: string, def: StreamDef): (line: string) => 
         signals.push({ type: 'call', id, kind: tool.kind, target: typeof target === 'string' && target !== '' ? target : null });
       } else if (isResult(item)) {
         const id = idOf(item, resultId);
-        if (id !== null) signals.push({ type: 'result', id, outcome: passed(item) ? 'pass' : failed(item) ? 'fail' : 'unknown' });
+        const outcome = unfinished(line) ? 'unknown' : passed(item) ? 'pass' : failed(item) ? 'fail' : 'unknown';
+        if (id !== null) signals.push({ type: 'result', id, outcome });
       }
     }
 

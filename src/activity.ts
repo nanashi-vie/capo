@@ -7,6 +7,8 @@ export type Activity = EventDetails['worker_activity'];
 
 const MERGE_MS = 2000;
 const MAX_TARGET = 200;
+/** A pipe, a further command or a lone `&` (not `2>&1`, `&>` or `&&`): the exit code is not that of the tests. */
+const OTHER_EXIT_CODE = /[|;\n]|(?<![<>&])&(?![>&])/;
 
 const clip = (text: string) => (text.length > MAX_TARGET ? `${text.slice(0, MAX_TARGET - 1)}…` : text);
 const squeeze = (text: string) => text.trim().replace(/[ \t]+/g, ' ');
@@ -27,19 +29,24 @@ function summaryOf({ kind, target, count, outcome }: Activity): string {
   }
 }
 
+/** The outcomes that the exit code can prove, given what follows the test command. */
+function provable(after: string): TestOutcome[] {
+  if (OTHER_EXIT_CODE.test(after)) return [];
+  return after.includes('&&') ? ['pass'] : ['pass', 'fail']; // after `&&` the failure can be the next command's
+}
+
 /** Turns the tool calls of one worker into few, short log entries: never file contents, prompts or output. */
 export class ActivityLog {
   private readonly roots: string[];
   private readonly testCommand: string;
-  private readonly now: () => number;
-  private readonly tests = new Map<string, { target: string; trusted: boolean }>();
+  private readonly tests = new Map<string, { target: string; provable: TestOutcome[] }>();
   private last: { kind: ActivityKind; at: number } | null = null;
   private pending: { kind: ActivityKind; target: string | null; count: number } | null = null;
+  private timer: NodeJS.Timeout | undefined;
 
   constructor(private readonly opts: {
-    worktree: string; testCommand: string; emit: (a: Activity, summary: string) => void; now?: () => number;
+    worktree: string; testCommand: string; emit: (a: Activity, summary: string) => void;
   }) {
-    this.now = opts.now ?? Date.now;
     this.testCommand = squeeze(opts.testCommand);
     this.roots = [opts.worktree];
     try {
@@ -57,14 +64,15 @@ export class ActivityLog {
     const target = firstLine(signal.target);
     const after = this.afterTestCommand(signal.target);
     if (after === null) return this.add('command', target);
-    // Followed by another command, the exit code is no longer that of the tests.
-    this.tests.set(signal.id, { target, trusted: !/[|;\n]|&\s*$/.test(after) });
+    this.tests.set(signal.id, { target, provable: provable(after) });
     this.flush();
     this.write({ kind: 'test', target });
   }
 
   /** Write what is still being merged. */
   flush(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
     if (!this.pending) return;
     const { kind, target, count } = this.pending;
     this.pending = null;
@@ -76,17 +84,20 @@ export class ActivityLog {
     if (!test) return;
     this.tests.delete(id);
     this.flush();
-    this.write({ kind: 'test', target: test.target, outcome: test.trusted ? outcome : 'unknown' });
+    this.write({ kind: 'test', target: test.target, outcome: test.provable.includes(outcome) ? outcome : 'unknown' });
   }
 
   private add(kind: ActivityKind, target: string | null): void {
     if (this.pending && this.pending.kind !== kind) this.flush();
     this.pending = { kind, target, count: (this.pending?.count ?? 0) + 1 };
-    if (this.last?.kind !== kind || this.now() - this.last.at >= MERGE_MS) this.flush();
+    const wait = this.last?.kind === kind ? this.last.at + MERGE_MS - Date.now() : 0;
+    if (wait <= 0) return this.flush();
+    // On time even when nothing follows: a long build must not show up only after it has ended.
+    this.timer ??= setTimeout(() => this.flush(), wait).unref();
   }
 
   private write(a: Activity): void {
-    this.last = { kind: a.kind, at: this.now() };
+    this.last = { kind: a.kind, at: Date.now() };
     this.opts.emit(a, summaryOf(a));
   }
 
@@ -95,7 +106,7 @@ export class ActivityLog {
     const text = squeeze(command);
     if (!text.startsWith(this.testCommand)) return null;
     const after = text.slice(this.testCommand.length);
-    return /^(\s|[;|&]|$)/.test(after) ? after : null;
+    return /^(\s|[;|&<>]|$)/.test(after) ? after : null;
   }
 
   private shortPath(path: string): string {

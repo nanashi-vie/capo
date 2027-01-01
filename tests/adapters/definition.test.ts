@@ -132,6 +132,7 @@ describe('compileTool stream', () => {
     expect(() => tool(fail({ path: ['a'], matches: '(' }))).toThrow(/modes\.work\.stream\.result\.fail/);
     expect(() => tool(fail({ path: ['a'], equals: 1, matches: 'a' }))).toThrow(/equals, not, matches/);
     expect(() => tool(fail({ path: ['a'] }))).toThrow(/equals, not, matches/);
+    expect(() => tool({ ...stream, result: { ...stream.result, unfinished: 'x' } })).toThrow(/modes\.work\.stream\.result\.unfinished/);
     expect(() => tool({ ...stream, model: { where: [], path: 'm' } })).toThrow(/modes\.work\.stream\.model\.path/);
     expect(() => tool(stream, 'review')).toThrow(/modes\.review/);
   });
