@@ -477,11 +477,12 @@ Khi tab bị ẩn, màn theo dõi ngừng vẽ nhưng vẫn nhận sự kiện.
   - cách nhận ra một lần gọi công cụ và kết quả của nó, kèm mã để ghép hai phần;
   - tên công cụ nào là `read` / `edit` / `command`, và trường nào chứa đường dẫn hoặc lệnh;
   - dấu hiệu lệnh chạy **qua** hay **hỏng**; không khớp dấu hiệu nào thì là "không rõ" (ví dụ lệnh bị từ chối quyền thì không phải test hỏng);
+  - chỗ lấy câu trả lời cuối, để nói được lý do khi công cụ thoát lỗi mà không ghi gì ra stderr (ví dụ hết phiên đăng nhập);
   - chỗ lấy model thực tế, thay cho `modelFrom`. Công cụ nào báo model trong luồng thì bảng tên có model thật ngay lúc worker còn chạy.
 - Công cụ không có mục `stream` thì chạy như hiện nay; cầu thủ hiện "đang làm".
 - Chỉ chế độ `work` có luồng. Chế độ `review` giữ nguyên `--output-format json`, nên cách đọc kết quả review không đổi.
-- **Đã chạy thử (2027-01-01):** `agy` 1.6.7 với `--output-format stream-json` báo từng lần gọi công cụ (`read_file`, `edit_file`, `run_command`), đường dẫn, lệnh và mã thoát, nhưng **không báo model**. `claude` 2.1.330 cần `--output-format stream-json --verbose`; model nằm trong từng tin nhắn của trợ lý, giá trị `<synthetic>` là tin nhắn do chương trình tự tạo nên phải bỏ qua.
-- **Nhận ra lệnh test:** **[CLAUDE]** lệnh Bash nào bắt đầu bằng `config.testCommand` thì là `test`. Plan không có lệnh test riêng cho từng task, và giai đoạn này không đổi định dạng plan. Không đoán theo tên lệnh.
+- **Đã chạy thử (2027-01-01):** `agy` 1.6.7 với `--output-format stream-json` báo từng lần gọi công cụ (`read_file`, `edit_file`, `run_command`), đường dẫn, lệnh và mã thoát, nhưng **không báo model**, và có lúc không kèm output của lệnh (khi đó kết quả test là "không rõ"). `claude` 2.1.330 cần `--output-format stream-json --verbose`; model nằm trong từng tin nhắn của trợ lý, giá trị `<synthetic>` là tin nhắn do chương trình tự tạo nên phải bỏ qua.
+- **Nhận ra lệnh test:** **[CLAUDE]** lệnh Bash nào bắt đầu bằng `config.testCommand` thì là `test`. Lệnh có nối thêm lệnh khác (`npm test | tail`, `npm test; …`) thì mã thoát không phải của test, nên kết quả là "không rõ". Plan không có lệnh test riêng cho từng task, và giai đoạn này không đổi định dạng plan. Không đoán theo tên lệnh.
 - `runInvocation` đọc stdout theo từng dòng khi worker đang chạy thay vì chỉ gom lại. Kết quả cuối vẫn phải trả về như cũ để phần review/merge không đổi.
 - Các ràng buộc an toàn giữ nguyên: `FORBIDDEN_FLAGS` vẫn kiểm tra toàn bộ đối số, và `capo tool check` chạy đúng bộ đối số mà worker sẽ dùng.
 - **[CLAUDE]** Mục `stream` **nằm trong mã băm** của file định nghĩa như mọi mục khác. Vì vậy sau khi nâng cấp, mọi công cụ loại `verify` (gồm `agy`) phải chạy lại `capo tool check <tên>`. `claude` và các tài khoản `extends` nó mà chỉ đổi `env` hay `maxParallel` vẫn là `trusted`, không phải làm gì; bản sao `claude` chép tay cả `modes` thì mất trạng thái `trusted`. Chấp nhận điều này vì nó giữ nguyên mô hình an toàn; `README.md` phải ghi rõ.
@@ -537,6 +538,7 @@ Người dựng đối chiếu bảng này với `src/orchestrator.ts`, nơi cá
 - `notes` giữ nguyên ý nghĩa và vẫn là thứ gửi cho worker khi làm lại, nên hành vi review/làm lại không đổi.
 - `items` không bắt buộc. Thiếu hoặc sai định dạng thì coi như không có danh sách, không đánh rớt review vì lý do này.
 - `review_failed.detail.notes` lấy từ `items`. Không có thì để trống, và màn theo dõi hiện một hậu vệ (mục 6.4). Không tách chuỗi `notes` bằng cách đoán.
+- **[CLAUDE]** Công cụ review thoát lỗi (ví dụ hết phiên đăng nhập) thì task bị chặn với `tool_unavailable` và lý do thật, không tính là "review không đạt", để worker không phải làm lại vô ích.
 
 ## 8. Đọc transcript chat
 
