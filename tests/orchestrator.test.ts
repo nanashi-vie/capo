@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { runPlan, retryTask, mergeToDev, preflightTools, type RunDeps } from '../src/orchestrator.js';
 import { ReviewError } from '../src/review.js';
 import { loadAdapters } from '../src/adapters/load.js';
@@ -67,7 +67,7 @@ describe('runPlan', () => {
     expect(git(root, ['rev-parse', 'dev']).trim()).toBe(git(root, ['rev-parse', 'main']).trim());
     expect(devBefore).toBeNull();
     expect(d.notify).toHaveBeenCalledTimes(1);
-    expect(d.notify).toHaveBeenCalledWith('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
+    expect(d.notify).toHaveBeenCalledWith(`Capo · ${basename(root)} / demo`, 'Xong cả 4 task, chờ bạn duyệt gộp vào dev');
   });
 
   it('runs independent tasks in parallel and waits for dependencies', async () => {
@@ -480,7 +480,7 @@ describe('config changed while workers run', () => {
     expect(configOf(root)).toBe(CONFIG);
     expect(readEvents(root, 'demo').some((e) => e.type === 'config_restored')).toBe(true);
     // No task shows it, so the user has to be told.
-    expect(d.notify).toHaveBeenCalledWith('Capo', expect.stringContaining('.capo/config.json'));
+    expect(d.notify).toHaveBeenCalledWith(`Capo · ${basename(root)} / demo`, expect.stringContaining('.capo/config.json'));
   });
 
   it('refuses to start another plan while a running one has a different config', async () => {

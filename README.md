@@ -150,6 +150,7 @@ Mỗi plan có một nhật ký ở `.capo/runs/<slug>/events.jsonl` trong repo 
 
 ## Lưu ý khi chạy
 
+- Trên macOS, `capo` gửi thông báo khi chạy xong, khi có task cần bạn xử lý, và khi cấu hình bị đổi giữa chừng. Tiêu đề là `Capo · <repo> / <slug>` để phân biệt khi chạy nhiều plan cùng lúc.
 - Đừng sửa file trong repo gốc (checkout chính) khi `capo run` đang chạy: bộ canh gác coi đó là worker ghi ra ngoài và chặn việc (`outside_write`). Lý do chặn ghi tên các file đã đổi.
 - Cấu hình (`.capo/config.json`, `.capo/permissions.json`, `.capo/tools/`) được giữ như lúc bắt đầu chạy. Nếu nó bị đổi giữa chừng, `capo` chặn các việc đang chạy lúc đó, trả cấu hình về bản đầu, cất bản bị đổi vào `.capo/runs/<slug>/tampered/`, ghi sự kiện `config_restored` và báo bạn. Bạn tự sửa cấu hình lúc đang chạy cũng bị trả về như vậy, nên hãy đợi chạy xong hoặc Ctrl-C trước.
 - Khi một plan đang chạy mà cấu hình đã khác lúc nó bắt đầu, `capo` không cho plan khác trong repo bắt đầu.

@@ -12,7 +12,7 @@ import {
   mergeTaskBranch, removeTaskWorktree, resetWorktree, testWorktree, undoLastMerge, git,
 } from './git.js';
 import { ConfigGuard, describeIncidents } from './guard.js';
-import { notifyUser } from './notify.js';
+import { blockedMessage, doneMessage, notifyUser, runTitle } from './notify.js';
 import { parsePlan, type Plan, type PlanTask } from './plan/parse.js';
 import { validatePlan } from './plan/validate.js';
 import { STATE_DIR, stateDir } from './paths.js';
@@ -121,7 +121,7 @@ export async function runPlan(repoRoot: string, planPath: string, deps: RunDeps 
     const summary = `${incident.files.join(', ')} bị thay đổi khi đang chạy; ${describeIncidents([incident])}`;
     appendEvent(repoRoot, { run: slug, type: 'config_restored', taskId: null, role: 'program', tool: null,
       modelRequested: null, model: null, summary, detail: { files: incident.files } satisfies EventDetails['config_restored'] });
-    (deps.notify ?? notifyUser)('Capo', summary);
+    (deps.notify ?? notifyUser)(runTitle(repoRoot, slug), summary);
   });
   for (const run of liveRuns(repoRoot)) {
     if (run.slug === slug) throw new Error(`Plan "${slug}" đang chạy (pid ${run.pid})`);
@@ -403,14 +403,16 @@ async function runPlanLocked(
     state.status = 'awaiting_merge';
     save();
     emit('run_awaiting_merge', null, 'program', 'Xong, chờ duyệt gộp vào dev');
-    notify('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
+    notify(runTitle(repoRoot, slug), doneMessage(plan.tasks.length));
   } else {
     state.status = 'needs_user';
     save();
-    const lines = plan.tasks.filter((t) => state.tasks[t.id].status === 'blocked')
-      .map((t) => `việc ${t.id}: ${state.tasks[t.id].block?.kind}`);
-    emit('run_needs_user', null, 'program', lines.join('; ') || 'Có việc không chạy được');
-    notify('Capo', `Cần bạn xử lý: ${lines.join('; ') || 'có việc không chạy được'}`);
+    const blocked = plan.tasks.flatMap((t) => {
+      const { status, block } = state.tasks[t.id];
+      return status === 'blocked' && block ? [{ id: t.id, name: t.name, kind: block.kind }] : [];
+    });
+    emit('run_needs_user', null, 'program', blocked.map((t) => `việc ${t.id}: ${t.kind}`).join('; ') || 'Có việc không chạy được');
+    notify(runTitle(repoRoot, slug), blockedMessage(blocked));
   }
   return state;
 }
