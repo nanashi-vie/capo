@@ -326,7 +326,10 @@ async function runPlanLocked(
         guardPaths: [repoRoot, integ], configGuard: guard, timeoutMs, testCommand: config.testCommand,
         commitMessage: `feat: task ${task.id} ${task.name}`,
         onEvent: (e) => {
-          if (e.type === 'tests_started') emitTestsStarted(task.id, 'worker');
+          if (e.type === 'activity') {
+            emit('worker_activity', task.id, 'worker', e.summary,
+              { tool: task.tool, modelRequested: task.model, model: e.model, detail: e.activity });
+          } else if (e.type === 'tests_started') emitTestsStarted(task.id, 'worker');
           else emitTestsFinished(task.id, 'worker', e.passed, e.timedOut);
         },
       });

@@ -11,6 +11,7 @@ import { loadState, saveState } from '../src/state/store.js';
 import { readEvents } from '../src/state/events.js';
 import { git } from '../src/git.js';
 import { fakeAdapter, fakeDefinition } from './helpers/fakeTool.js';
+import { CLAUDE, claudeCall } from './helpers/streams.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import type { runReview } from '../src/review.js';
 
@@ -364,6 +365,20 @@ describe('event details', () => {
       verdict: { verdict: 'fail', notes: 'dài dòng', items: ['Thiếu test', 'Sai tên'], planChange: null }, model: null } as never) as never;
     await runPlan(root, PLAN_PATH, d);
     expect(details(root, 'review_failed', 1)).toEqual([{ notes: ['Thiếu test', 'Sai tên'] }]);
+  });
+
+  it('logs worker activity between the start and the end of the worker', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const file = join(mkdtempSync(join(tmpdir(), 'capo-stream-')), 'lines.jsonl');
+    writeFileSync(file, `${claudeCall('1', 'Read', { file_path: 'a.ts' })}\n`);
+    const d = deps();
+    d.adapters!.set('fake', fakeAdapter('fake', 'write', { stream: CLAUDE, extraEnv: { FAKE_STREAM_FILE: file } }));
+    await runPlan(root, PLAN_PATH, d);
+    const events = readEvents(root, 'demo');
+    const i = events.findIndex((e) => e.type === 'worker_activity');
+    expect(events[i]).toMatchObject({ taskId: 1, role: 'worker', tool: 'fake', modelRequested: null, model: 'claude-sonnet-5-6',
+      summary: 'đọc a.ts', detail: { kind: 'read', target: 'a.ts' } });
+    expect([events[i - 1].type, events[i + 1].type]).toEqual(['worker_started', 'tests_started']);
   });
 
   it('logs both test runs in the order they happen', async () => {
