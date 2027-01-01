@@ -693,3 +693,14 @@ Expected: cả hai in lần lượt `read a.txt`, `edit a.txt`, `test npm test`,
 git add src tests README.md CLAUDE.md skills
 git commit -m "feat(adapters): stream claude and agy activity"
 ```
+
+---
+
+## Sửa sau khi review cả nhánh (2027-01-01)
+
+Các điểm dưới đây thay cho phần tương ứng ở trên. Plan của màn theo dõi dùng theo đây.
+
+- **Task 4, test chạy nền:** `StreamDef.result` có thêm `unfinished?: Match[]`, đường dẫn tính từ cả dòng. Đúng thì kết quả là `unknown`. `claude` đưa một lệnh xuống chạy nền thì trả về `is_error: false` ngay, kèm `tool_use_result.backgroundTaskId`; trước khi sửa, test kiểu này bị ghi là qua.
+- **Task 5, nối lệnh:** chỉ xét phần đứng sau `testCommand`. Có `|`, `;`, xuống dòng hoặc `&` đứng riêng (không phải `2>&1`, `&>`, `&&`) thì kết quả là `unknown`. Có `&&` thì chỉ tin `pass`.
+- **Task 5, gộp sự kiện:** phần đang giữ lại được ghi khi hết 2 giây, không đợi lần gọi sau. `ActivityLog` không còn tham số `now`; test dùng đồng hồ giả của vitest.
+- **Task 3 và 5, lý do lỗi:** `exitReason` trong `src/worker.ts` dùng chung cho worker, review và `capo tool check`: câu trả lời cuối kèm stderr, không có thì dòng chữ cuối công cụ in ra, tối đa 500 ký tự. Không đưa dòng JSON vào vì nó có thể chứa nội dung file.

@@ -482,7 +482,7 @@ Khi tab bị ẩn, màn theo dõi ngừng vẽ nhưng vẫn nhận sự kiện.
 - Công cụ không có mục `stream` thì chạy như hiện nay; cầu thủ hiện "đang làm".
 - Chỉ chế độ `work` có luồng. Chế độ `review` giữ nguyên `--output-format json`, nên cách đọc kết quả review không đổi.
 - **Đã chạy thử (2027-01-01):** `agy` 1.6.7 với `--output-format stream-json` báo từng lần gọi công cụ (`read_file`, `edit_file`, `run_command`), đường dẫn, lệnh và mã thoát; có lúc không kèm output của lệnh, khi đó kết quả test là "không rõ". `agy` chỉ báo model (ở dòng `init`) khi được gọi kèm `--model`, tức là khi plan ghi `agy / <model>`; plan chỉ ghi `agy` thì nó dùng model mặc định mà không nói là model nào. Giá trị này là model `agy` đã nhận chạy (tên sai thì nó báo lỗi ngay), và với model orchestrator thì là tên orchestrator, không phải các model bên trong. `claude` 2.1.330 cần `--output-format stream-json --verbose`; model nằm trong từng tin nhắn của trợ lý, giá trị `<synthetic>` là tin nhắn do chương trình tự tạo nên phải bỏ qua.
-- **Nhận ra lệnh test:** **[CLAUDE]** lệnh Bash nào bắt đầu bằng `config.testCommand` thì là `test`. Lệnh có nối thêm lệnh khác (`npm test | tail`, `npm test; …`) thì mã thoát không phải của test, nên kết quả là "không rõ". Plan không có lệnh test riêng cho từng task, và giai đoạn này không đổi định dạng plan. Không đoán theo tên lệnh.
+- **Nhận ra lệnh test:** **[CLAUDE]** lệnh Bash nào bắt đầu bằng `config.testCommand` thì là `test`. Lệnh có nối thêm lệnh khác (`npm test | tail`, `npm test; …`) thì mã thoát không phải của test, nên kết quả là "không rõ". Riêng `npm test && …`: thoát 0 chứng tỏ test qua, thoát lỗi thì không rõ lỗi của lệnh nào. Test bị `claude` đưa xuống chạy nền (quá thời hạn của một lệnh, hoặc do worker yêu cầu) cũng là "không rõ", dù `claude` không báo lỗi. Plan không có lệnh test riêng cho từng task, và giai đoạn này không đổi định dạng plan. Không đoán theo tên lệnh.
 - `runInvocation` đọc stdout theo từng dòng khi worker đang chạy thay vì chỉ gom lại. Kết quả cuối vẫn phải trả về như cũ để phần review/merge không đổi.
 - Các ràng buộc an toàn giữ nguyên: `FORBIDDEN_FLAGS` vẫn kiểm tra toàn bộ đối số, và `capo tool check` chạy đúng bộ đối số mà worker sẽ dùng.
 - **[CLAUDE]** Mục `stream` **nằm trong mã băm** của file định nghĩa như mọi mục khác. Vì vậy sau khi nâng cấp, mọi công cụ loại `verify` (gồm `agy`) phải chạy lại `capo tool check <tên>`. `claude` và các tài khoản `extends` nó mà chỉ đổi `env` hay `maxParallel` vẫn là `trusted`, không phải làm gì; bản sao `claude` chép tay cả `modes` thì mất trạng thái `trusted`. Chấp nhận điều này vì nó giữ nguyên mô hình an toàn; `README.md` phải ghi rõ.
@@ -502,7 +502,7 @@ detail: {
 
 - **Không ghi nội dung file, prompt hay output.** Chỉ ghi đường dẫn và lệnh (cắt còn tối đa 200 ký tự).
 - **[CLAUDE]** Lọc bớt trước khi ghi:
-  - mỗi worker ghi tối đa một sự kiện mỗi 2 giây;
+  - mỗi worker ghi tối đa một sự kiện mỗi 2 giây; phần đang giữ lại được ghi khi hết 2 giây, không đợi lần gọi sau;
   - nhiều lần đọc liên tiếp gộp thành một sự kiện (`target` là file cuối, `summary` ghi "đọc 7 file");
   - sự kiện `test` và lần đổi `kind` luôn được ghi ngay. Mỗi lần worker chạy test có hai sự kiện: lúc bắt đầu (chưa có `outcome`) và lúc có kết quả.
 - **[CLAUDE]** Không có sự kiện "đang nghĩ". Ghi nó thì số sự kiện tăng gấp đôi mà không biết thêm gì; màn theo dõi tự suy ra từ khoảng lặng (mục 6.4).

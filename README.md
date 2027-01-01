@@ -76,12 +76,12 @@ Nếu công cụ in ra mỗi dòng một JSON trong lúc làm, `modes.work.strea
 |--------|---------|
 | `each` | đường dẫn tới danh sách mục trong một dòng; bỏ trống thì cả dòng là một mục |
 | `call` | `where` (khi nào mục là một lần gọi công cụ), `id`, `name` |
-| `result` | `where`, `id` (trùng `id` của lần gọi), `pass` và `fail`: điều kiện để coi là qua hoặc hỏng. Không khớp bên nào thì là "không rõ" |
+| `result` | `where`, `id` (trùng `id` của lần gọi), `pass` và `fail`: điều kiện để coi là qua hoặc hỏng. Không khớp bên nào thì là "không rõ". `unfinished` (không bắt buộc): dấu hiệu lệnh bị đưa xuống chạy nền, chưa có kết quả nên cũng là "không rõ" |
 | `tools` | tên công cụ con → `kind` (`read`, `edit`, `command`) và `target` (đường dẫn tới tên file hoặc lệnh). Tên không có ở đây thì bỏ qua |
 | `model` | `where`, `path`: nơi có tên model thật |
-| `final` | `where`, `path`: câu trả lời cuối, dùng làm lý do khi công cụ lỗi mà không in gì ra stderr |
+| `final` | `where`, `path`: câu trả lời cuối, dùng làm lý do khi công cụ thoát lỗi |
 
-- Đường dẫn là mảng khóa, ví dụ `["message","content"]`. Trong `call`, `result` và `tools` nó tính từ mục; trong `model` và `final` tính từ cả dòng.
+- Đường dẫn là mảng khóa, ví dụ `["message","content"]`. Trong `call`, `result` và `tools` nó tính từ mục; trong `model`, `final` và `result.unfinished` tính từ cả dòng.
 - `where`, `pass`, `fail` là danh sách điều kiện, phải đúng tất cả. Mỗi điều kiện có `path` và đúng một trong `equals`, `not`, `matches` (biểu thức chính quy, thử trên 200 ký tự đầu).
 - Chỉ dùng cho `work`; `modes.review` không được có `stream`.
 
@@ -145,7 +145,8 @@ Mỗi plan có một nhật ký ở `.capo/runs/<slug>/events.jsonl` trong repo 
 
 - **Có ghi:** việc nào bắt đầu, kết thúc, bị chặn và vì sao; lần chạy test và kết quả; model; nhận xét của review; và worker đang đọc hay sửa file nào, chạy lệnh nào (sự kiện `worker_activity`).
 - **Không ghi vào `worker_activity`:** nội dung file, prompt và output của lệnh. Chỉ có đường dẫn hoặc dòng đầu của lệnh, tối đa 200 ký tự. Nếu dòng lệnh chứa bí mật thì bí mật đó sẽ nằm trong nhật ký, nên đừng đặt khóa hay mật khẩu thẳng vào lệnh.
-- Lý do chặn có thể chứa tối đa 500 ký tự thông báo lỗi của công cụ.
+- Kết quả test trong `worker_activity` chỉ là "qua" hoặc "hỏng" khi mã thoát đúng là của test. Test bị nối với lệnh khác (`npm test | tail`) hoặc chạy nền thì là "không rõ". Kết quả quyết định việc gộp là lần test do `capo` tự chạy (`tests_finished`).
+- Lý do chặn có thể chứa tối đa 500 ký tự công cụ nói khi thoát lỗi: câu trả lời cuối, stderr, hoặc dòng chữ cuối nó in ra.
 
 ## Lưu ý khi chạy
 
