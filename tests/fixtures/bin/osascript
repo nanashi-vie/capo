@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for macOS osascript: tests run the real capo, which would show notifications on the desktop.
+# Set FAKE_OSASCRIPT_LOG to record the script of each call.
+if [ -n "$FAKE_OSASCRIPT_LOG" ]; then printf '%s\n' "$2" >> "$FAKE_OSASCRIPT_LOG"; fi

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Fake coding tool for tests. argv[2] = prompt. Mode comes from "FAKE_MODE=<mode>" in the prompt, else env FAKE_MODE.
-// Modes: write | own (only its own task-<n>.txt) | none | hang | block | outside | crash | escape | conflict | tamper | tamperhang | tampertool | writecrash | once
+// Modes: write | own (only its own task-<n>.txt) | none | hang | block | outside | crash | escape | conflict | tamper | tamperhang | tampertool | writecrash | once | autherror
 // Optional env: FAKE_PID_FILE, FAKE_LOG (append start/end lines), FAKE_DELAY_MS (wait before acting),
 // FAKE_LINGER_MS (keep running after acting), FAKE_OUTSIDE_DIR, FAKE_TEST_COMMAND (the command "tamper" writes),
-// FAKE_VERDICT (answer like a reviewer: pass | fail).
+// FAKE_STREAM_FILE (print this file to stdout before acting), FAKE_VERDICT (answer like a reviewer: pass | fail).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -16,6 +16,7 @@ const log = (event) => {
 if (process.env.FAKE_PID_FILE) writeFileSync(process.env.FAKE_PID_FILE, String(process.pid));
 log('start');
 if (process.env.FAKE_DELAY_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_DELAY_MS)));
+if (process.env.FAKE_STREAM_FILE) process.stdout.write(readFileSync(process.env.FAKE_STREAM_FILE, 'utf8'));
 
 switch (mode) {
   case 'write':
@@ -27,6 +28,10 @@ switch (mode) {
     break;
   case 'writecrash':
     writeFileSync('inside.txt', 'ok');
+    process.exit(1);
+    break;
+  case 'autherror': // what claude prints when its login has expired: exit 1, nothing on stderr
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate: OAuth session expired' }));
     process.exit(1);
     break;
   case 'once':

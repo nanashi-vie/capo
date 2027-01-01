@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { runPlan, retryTask, mergeToDev, preflightTools, type RunDeps } from '../src/orchestrator.js';
 import { ReviewError } from '../src/review.js';
 import { loadAdapters } from '../src/adapters/load.js';
@@ -11,11 +11,12 @@ import { loadState, saveState } from '../src/state/store.js';
 import { readEvents } from '../src/state/events.js';
 import { git } from '../src/git.js';
 import { fakeAdapter, fakeDefinition } from './helpers/fakeTool.js';
+import { CLAUDE, claudeCall } from './helpers/streams.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import type { runReview } from '../src/review.js';
 
 const PLAN_PATH = 'docs/superpowers/plans/2026-11-23-demo.md';
-const PASS = { verdict: { verdict: 'pass' as const, notes: '', planChange: null }, model: 'rev-1' };
+const PASS = { verdict: { verdict: 'pass' as const, notes: '', items: [], planChange: null }, model: 'rev-1' };
 
 interface T { id: number; wait?: string; tool?: string; body?: string }
 function planText(tasks: T[], status = 'đã duyệt'): string {
@@ -66,7 +67,7 @@ describe('runPlan', () => {
     expect(git(root, ['rev-parse', 'dev']).trim()).toBe(git(root, ['rev-parse', 'main']).trim());
     expect(devBefore).toBeNull();
     expect(d.notify).toHaveBeenCalledTimes(1);
-    expect(d.notify).toHaveBeenCalledWith('Capo', 'Xong, chờ bạn duyệt gộp vào dev');
+    expect(d.notify).toHaveBeenCalledWith(`Capo · ${basename(root)} / demo`, 'Xong cả 4 task, chờ bạn duyệt gộp vào dev');
   });
 
   it('runs independent tasks in parallel and waits for dependencies', async () => {
@@ -317,6 +318,91 @@ describe('deferred minors', () => {
   });
 });
 
+const details = (root: string, type: string, taskId: number | null = null) =>
+  readEvents(root, 'demo').filter((e) => e.type === type && e.taskId === taskId).map((e) => e.detail);
+
+describe('event details', () => {
+  it('describes the run, each attempt and why a task is blocked', async () => {
+    const tasks = [...FOUR]; tasks[1] = { id: 2, wait: '1', body: 'FAKE_MODE=block' };
+    const root = project(planText(tasks));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(details(root, 'run_started')).toEqual([{ planPath: PLAN_PATH, reviewModel: 'opus', taskCount: 4, blockedTasks: [] }]);
+    expect(details(root, 'task_started', 2)).toEqual([{ dependsOn: [1] }]);
+    expect(details(root, 'worker_started', 1)).toEqual([{ attempt: 1, timeoutMs: 1_800_000 }]);
+    expect(details(root, 'worker_finished', 1)).toEqual([{ outcome: 'changed' }]);
+    expect(details(root, 'task_blocked', 2)).toEqual([{ reason: 'needs_library', source: 'worker', request: 'need lodash' }]);
+
+    await runPlan(root, join(root, PLAN_PATH), deps()); // an absolute path is still logged relative to the repo
+    expect(details(root, 'run_started')[1]).toMatchObject({ planPath: PLAN_PATH, blockedTasks: [2] });
+  });
+
+  it('numbers the attempts and says the review is what blocked the task', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => ({ verdict: { verdict: 'fail' as const, notes: 'sai', planChange: null }, model: null })) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'worker_started', 1).map((x) => (x as { attempt: number }).attempt)).toEqual([1, 2, 3]);
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'review_limit', source: 'review' }]);
+  });
+
+  it('tells a worker timeout from a review timeout', async () => {
+    const slow = project(planText([{ id: 1, body: 'FAKE_MODE=hang' }]));
+    writeFileSync(join(slow, '.capo', 'config.json'), JSON.stringify({ testCommand: 'echo ok', workerTimeoutMinutes: 0.01 }));
+    await runPlan(slow, PLAN_PATH, deps());
+    expect(details(slow, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'worker' }]);
+
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => { throw new ReviewError('timeout', 'quá giờ'); }) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'review' }]);
+  });
+
+  it('logs the review items', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => PASS).mockResolvedValueOnce({
+      verdict: { verdict: 'fail', notes: 'dài dòng', items: ['Thiếu test', 'Sai tên'], planChange: null }, model: null } as never) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'review_failed', 1)).toEqual([{ notes: ['Thiếu test', 'Sai tên'] }]);
+  });
+
+  it('logs worker activity between the start and the end of the worker', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const file = join(mkdtempSync(join(tmpdir(), 'capo-stream-')), 'lines.jsonl');
+    writeFileSync(file, `${claudeCall('1', 'Read', { file_path: 'a.ts' })}\n`);
+    const d = deps();
+    d.adapters!.set('fake', fakeAdapter('fake', 'write', { stream: CLAUDE, extraEnv: { FAKE_STREAM_FILE: file } }));
+    await runPlan(root, PLAN_PATH, d);
+    const events = readEvents(root, 'demo');
+    const i = events.findIndex((e) => e.type === 'worker_activity');
+    expect(events[i]).toMatchObject({ taskId: 1, role: 'worker', tool: 'fake', modelRequested: null, model: 'claude-sonnet-5-6',
+      summary: 'đọc a.ts', detail: { kind: 'read', target: 'a.ts' } });
+    expect([events[i - 1].type, events[i + 1].type]).toEqual(['worker_started', 'tests_started']);
+  });
+
+  it('logs both test runs in the order they happen', async () => {
+    const root = project(planText([{ id: 1 }]));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(readEvents(root, 'demo').map((e) => e.type)).toEqual([
+      'run_started', 'task_started', 'worker_started', 'tests_started', 'tests_finished', 'worker_finished',
+      'review_passed', 'tests_started', 'tests_finished', 'task_merged', 'run_awaiting_merge']);
+    expect(details(root, 'tests_started', 1)).toEqual([{ stage: 'worker' }, { stage: 'merge' }]);
+    expect(details(root, 'tests_finished', 1)).toEqual([
+      { stage: 'worker', passed: true, timedOut: false, command: 'echo ok' },
+      { stage: 'merge', passed: true, timedOut: false, command: 'echo ok' }]);
+  });
+
+  it('logs a test run that fails after the merge', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const testCommand = 'case "$PWD" in */_test) exit 1;; esac';
+    writeFileSync(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand }));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(details(root, 'tests_finished', 1)[1]).toEqual({ stage: 'merge', passed: false, timedOut: false, command: testCommand });
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'tests_failed_after_merge', source: 'program' }]);
+  });
+});
+
 describe('config changed while workers run', () => {
   const CONFIG = JSON.stringify({ testCommand: 'echo ok', maxParallel: 3 });
   const configOf = (root: string) => readFileSync(join(root, '.capo', 'config.json'), 'utf8');
@@ -348,6 +434,7 @@ describe('config changed while workers run', () => {
     const restored = readEvents(root, 'demo').filter((e) => e.type === 'config_restored');
     expect(restored).toHaveLength(1);
     expect(restored[0].summary).toContain('.capo/config.json');
+    expect(restored[0].detail).toEqual({ files: ['.capo/config.json'] });
   });
 
   it('removes a tool definition added by a worker', async () => {
@@ -393,7 +480,7 @@ describe('config changed while workers run', () => {
     expect(configOf(root)).toBe(CONFIG);
     expect(readEvents(root, 'demo').some((e) => e.type === 'config_restored')).toBe(true);
     // No task shows it, so the user has to be told.
-    expect(d.notify).toHaveBeenCalledWith('Capo', expect.stringContaining('.capo/config.json'));
+    expect(d.notify).toHaveBeenCalledWith(`Capo · ${basename(root)} / demo`, expect.stringContaining('.capo/config.json'));
   });
 
   it('refuses to start another plan while a running one has a different config', async () => {

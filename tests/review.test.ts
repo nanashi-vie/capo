@@ -6,19 +6,25 @@ import { makeRepo } from './helpers/tmpRepo.js';
 import type { Plan, PlanTask } from '../src/plan/parse.js';
 
 const wrap = (result: string) => JSON.stringify({ type: 'result', result });
-const BAD = { verdict: 'fail', notes: 'Review trả về sai định dạng', planChange: null };
+const BAD = { verdict: 'fail', notes: 'Review trả về sai định dạng', items: [], planChange: null };
 
 describe('parseVerdict', () => {
   it('reads a plain JSON result', () => {
     expect(parseVerdict(wrap('{"verdict":"pass","notes":"ok","planChange":null}')))
-      .toEqual({ verdict: 'pass', notes: 'ok', planChange: null });
+      .toEqual({ verdict: 'pass', notes: 'ok', items: [], planChange: null });
   });
   it('reads JSON inside a fenced block with surrounding text', () => {
     const text = 'Đây là kết quả:\n```json\n{"verdict":"fail","notes":"thiếu test","planChange":null}\n```\nHết.';
-    expect(parseVerdict(wrap(text))).toEqual({ verdict: 'fail', notes: 'thiếu test', planChange: null });
+    expect(parseVerdict(wrap(text))).toEqual({ verdict: 'fail', notes: 'thiếu test', items: [], planChange: null });
   });
   it('keeps planChange', () => {
     expect(parseVerdict(wrap('{"verdict":"fail","notes":"n","planChange":"tách task 2"}')).planChange).toBe('tách task 2');
+  });
+  it('reads items, and treats a malformed list as no list', () => {
+    const items = (v: unknown) => parseVerdict(wrap(JSON.stringify({ verdict: 'fail', notes: 'n', items: v, planChange: null })));
+    expect(items(['  Thiếu test sai mật khẩu ', '', 'x'.repeat(200)]).items).toEqual(['Thiếu test sai mật khẩu', 'x'.repeat(120)]);
+    expect(items('một chuỗi')).toMatchObject({ verdict: 'fail', items: [] });
+    expect(items(['a', 1]).items).toEqual([]);
   });
   it('falls back on garbage or unknown verdict', () => {
     expect(parseVerdict(wrap('không phải json'))).toEqual(BAD);
@@ -35,17 +41,28 @@ describe('buildReviewPrompt', () => {
     const p = buildReviewPrompt(plan, task, 'docs/spec.md', 'DIFF-TEXT', 'TEST-OUT');
     for (const s of ['Tạo bảng', 'docs/spec.md', 'DIFF-TEXT', 'TEST-OUT']) expect(p).toContain(s);
   });
+  it('asks the reviewer for items', () => {
+    expect(buildReviewPrompt(plan, task, 's', 'd', 't')).toContain('"items":["<tiêu đề ngắn của từng điều cần sửa>"]');
+  });
 });
 
 describe('runReview', () => {
-  it('runs the review mode and returns verdict and model', async () => {
+  const review = (mode: string) => {
     const root = makeRepo();
     ensureExcluded(root, '.capo/');
     ensureBranches(root, 'main', 'dev', 'feat/x');
-    const wt = createTaskWorktree(root, 'x', 1);
-    const adapter = fakeAdapter('fake', 'none', { review: true });
-    const r = await runReview({ adapter, worktree: wt, plan, task, specPath: 'docs/spec.md', featBranch: 'feat/x',
+    return runReview({ adapter: fakeAdapter('fake', mode, { review: true }), worktree: createTaskWorktree(root, 'x', 1),
+      plan, task, specPath: 'docs/spec.md', featBranch: 'feat/x',
       testOutput: 'ok', reviewModel: 'opus', policy: { allowCommands: [] }, timeoutMs: 20000 });
+  };
+  it('a reviewer that exits with an error is not a failed review', async () => {
+    await expect(review('autherror')).rejects.toMatchObject({
+      kind: 'tool_unavailable', message: expect.stringContaining('OAuth session expired') });
+    await expect(review('crash')).rejects.toMatchObject({
+      kind: 'tool_unavailable', message: 'Công cụ review lỗi: mã thoát 1' });
+  });
+  it('runs the review mode and returns verdict and model', async () => {
+    const r = await review('none');
     expect(r.model).toBe('fake-model-1');
     expect(r.verdict).toEqual(BAD); // fake tool prints no verdict
   });

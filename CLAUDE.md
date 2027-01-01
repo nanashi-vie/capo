@@ -16,8 +16,8 @@ The orchestrator (project 1) is implemented in `src/`; the viewer (project 2) ha
 - `LICENSE`: project license.
 - `package.json`, `tsconfig.json`, `vitest.config.ts`: TypeScript/Node >= 20 project; `npm test`, `npm run build`.
 - `README.md`: plan input format, commands, how to add tools.
-- `src/`: orchestrator source (paths, plan, state, scheduler, git, guard, adapters, worker, review, orchestrator, cli). Built-in tool definitions in `src/adapters/builtin/`.
-- `tests/`: vitest tests, one file per source file, helpers in `tests/helpers/`, fake tool in `tests/fixtures/`.
+- `src/`: orchestrator source (paths, plan, state, scheduler, git, guard, adapters, activity, worker, review, orchestrator, cli). Built-in tool definitions in `src/adapters/builtin/`.
+- `tests/`: vitest tests, one file per source file, helpers in `tests/helpers/`, fake tool in `tests/fixtures/`, and a stand-in for `osascript` in `tests/fixtures/bin/` (first in `PATH`, so tests show no notifications).
 - `skills/capo-plan/`: add-on skill that tells the planner how to format plans for `capo`.
 - `.claude/settings.json`: Claude Code project settings (commit/PR attribution disabled).
 - `docs/superpowers/specs/`: approved or draft designs, named `YYYY-MM-DD-<topic>-design.md`.
@@ -31,7 +31,8 @@ The orchestrator (project 1) is implemented in `src/`; the viewer (project 2) ha
 | `docs/superpowers/plans/2026-11-23-orchestrator.md` | Implementation plan for the orchestrator (TypeScript, Node >= 20, vitest, no runtime deps); updated for declarative tool adapters | Implemented |
 | `docs/superpowers/specs/2026-12-31-rename-capo-design.md` | Renames the whole project from `konoha` to `capo` (command, package, `.capo/`, `~/.config/capo/`, skill, docs, repo); the project name must not depend on any theme. Done before the viewer | Implemented |
 | `docs/superpowers/plans/2026-12-31-rename-capo.md` | Implementation plan for the `konoha` to `capo` rename | Implemented |
-| `docs/superpowers/specs/2026-12-03-new-chafford-design.md` | Design of the viewer (project 2), `capo view`: a swappable-theme 3D Three.js scene, first theme is the New Chafford football stadium; maps orchestrator events, a new `worker_activity` stream and Claude chat transcripts to players, opponents and phases | Approved, not implemented |
+| `docs/superpowers/specs/2026-12-03-new-chafford-design.md` | Design of the viewer (project 2), `capo view`: a swappable-theme 3D Three.js scene, first theme is the New Chafford football stadium; maps orchestrator events, a new `worker_activity` stream and Claude chat transcripts to players, opponents and phases | Approved; section 7 (events in `capo`) implemented, the viewer is not |
+| `docs/superpowers/plans/2027-01-01-capo-events.md` | Implementation plan for section 7 of the New Chafford design: typed event details, worker activity from tool streams, test and review events in `capo` (no viewer code) | Implemented |
 | `docs/superpowers/specs/2026-11-23-workflow-town-design.md` | First draft of the village (isometric 2D, Naruto / Old Trafford themes) | Superseded by the New Chafford design |
 
 ### Key relationships

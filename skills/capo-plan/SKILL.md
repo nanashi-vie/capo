@@ -12,6 +12,7 @@ Dùng **sau** `superpowers:writing-plans`, khi plan sẽ được `capo run` th�
 1. **Mỗi task** có hai dòng ngay dưới tiêu đề `### Task N: <tên>`:
    - `**Giao cho:** <công cụ>` hoặc `<công cụ> / <model>`. Chỉ dùng tên có trong `capo tool list`.
      Gợi ý: việc khó hoặc kiến trúc → `claude / opus`; code rõ ràng → `agy / <model>` hoặc `claude / sonnet`. Người dùng sẽ sửa khi duyệt.
+     Việc giao cho `agy` luôn ghi rõ model (`agy / <model>`, tên lấy từ `agy models`): thiếu thì nhật ký không biết model nào đã làm.
    - `**Chờ:** —` hoặc danh sách số task cách bằng dấu phẩy (ví dụ `2, 3`).
 2. Liệt kê file mỗi task ở mục `**Files:**` (`- Create|Modify|Test: \`đường/dẫn\``) để bộ điều phối tránh cho hai việc cùng sửa một file chạy song song.
 3. Thêm mục `## Thư viện cần thêm` gồm lệnh cài chính xác kèm phiên bản (ví dụ `- \`npm install nodemailer@6.9.14\``), hoặc `- (không có)`.

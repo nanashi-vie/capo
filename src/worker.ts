@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ActivityLog, type Activity } from './activity.js';
 import type { Adapter, Invocation, WorkerJob } from './adapters/types.js';
 import { changedFiles, commitAll, dirtySnapshot, git } from './git.js';
 import { describeIncidents, type ConfigGuard } from './guard.js';
 import { BLOCKED_MARKER } from './paths.js';
 import type { Plan, PlanTask } from './plan/parse.js';
+import type { WorkerOutcome } from './state/events.js';
 import type { BlockKind } from './state/store.js';
 
 export interface RunResult { code: number | null; stdout: string; stderr: string; timedOut: boolean }
@@ -50,12 +52,23 @@ export function runShell(command: string, cwd: string, timeoutMs: number): Promi
   return runInvocation({ cmd: '/bin/sh', args: ['-c', command], env: {} }, cwd, timeoutMs);
 }
 
-export function runInvocation(inv: Invocation, cwd: string, timeoutMs: number): Promise<RunResult> {
+/** `onLine` gets each line of stdout as it comes; it is for reporting only, so its errors are ignored. */
+export function runInvocation(
+  inv: Invocation, cwd: string, timeoutMs: number, onLine?: (line: string) => void,
+): Promise<RunResult> {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let timedOut = false;
     let settled = false;
+    let partial = '';
+    const report = (line: string) => {
+      try {
+        onLine?.(line);
+      } catch {
+        // the worker matters more than its log
+      }
+    };
     const finish = (code: number | null) => {
       if (settled) return;
       settled = true;
@@ -67,8 +80,15 @@ export function runInvocation(inv: Invocation, cwd: string, timeoutMs: number): 
       cwd, env: { ...process.env, ...inv.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
     });
     if (child.pid) liveGroups.add(child.pid);
-    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
-    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    // Decoded by the stream, so a character that is split over two chunks stays whole.
+    child.stdout.setEncoding('utf8').on('data', (d: string) => {
+      stdout += d;
+      if (!onLine) return;
+      const lines = (partial + d).split('\n');
+      partial = lines.pop()!;
+      lines.forEach(report);
+    });
+    child.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
     const timer = setTimeout(() => {
       timedOut = true;
       try {
@@ -81,8 +101,35 @@ export function runInvocation(inv: Invocation, cwd: string, timeoutMs: number): 
       stderr += err.message;
       finish(null);
     });
-    child.on('close', (code) => finish(code));
+    child.on('close', (code) => {
+      if (partial !== '') report(partial);
+      finish(code);
+    });
   });
+}
+
+/** The answer in the output of a tool that prints one JSON object with a `result`; null for any other output. */
+export function answerOf(stdout: string): string | null {
+  try {
+    const { result } = JSON.parse(stdout) as { result?: unknown };
+    return typeof result === 'string' ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+const MAX_REASON = 500;
+
+/**
+ * Why a tool stopped, in its own words: its last answer and stderr, or else the last plain line it printed.
+ * Lines of JSON are left out, they can hold the content of files. Empty when the tool said nothing.
+ */
+export function exitReason(run: RunResult, readLine: Adapter['readLine']): string {
+  const lines = run.stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  const finals = readLine ? lines.flatMap(readLine).flatMap((s) => (s.type === 'final' ? [s.text] : [])) : [];
+  const said = [finals.at(-1) ?? answerOf(run.stdout) ?? '', run.stderr].map((t) => t.trim()).filter((t) => t !== '');
+  if (said.length === 2) return said.map((t) => t.slice(0, (MAX_REASON - 3) / 2)).join(' | ');
+  return (said[0] ?? lines.filter((l) => !/^[{}\]"]/.test(l)).at(-1) ?? '').slice(0, MAX_REASON);
 }
 
 export function buildBrief(plan: Plan, task: PlanTask, specPath: string, reviewNotes: string | null): string {
@@ -112,12 +159,18 @@ export function buildBrief(plan: Plan, task: PlanTask, specPath: string, reviewN
 }
 
 export interface WorkerResult {
-  outcome: 'changed' | 'no_changes' | 'blocked' | 'timeout' | 'error' | 'outside_write';
+  outcome: WorkerOutcome;
   block: { kind: BlockKind; detail: string } | null;
   stdout: string;
   model: string | null;
   testOutput: string;
 }
+
+/** What happens inside runWorker while it is still busy. */
+export type WorkerEvent =
+  | { type: 'activity'; activity: Activity; summary: string; model: string | null }
+  | { type: 'tests_started' }
+  | { type: 'tests_finished'; passed: boolean; timedOut: boolean };
 
 const MARKER_KINDS: BlockKind[] = ['needs_permission', 'needs_library', 'plan_change'];
 
@@ -139,7 +192,7 @@ function hasChanges(worktree: string): boolean {
 
 export async function runWorker(opts: {
   adapter: Adapter; job: WorkerJob; guardPaths: string[]; configGuard: ConfigGuard; timeoutMs: number;
-  testCommand: string; commitMessage: string;
+  testCommand: string; commitMessage: string; onEvent?: (e: WorkerEvent) => void;
 }): Promise<WorkerResult> {
   const { adapter, job, configGuard } = opts;
   // A change that is already there was not made by this worker: put it back before counting.
@@ -147,9 +200,27 @@ export async function runWorker(opts: {
   const earlier = configGuard.incidents.length;
   const before = dirtySnapshot(opts.guardPaths);
   const inv = adapter.build(job);
-  const run = await runInvocation(inv, job.worktree, opts.timeoutMs);
+  let streamModel: string | null = null;
+  const activity = new ActivityLog({
+    worktree: job.worktree, testCommand: opts.testCommand,
+    emit: (a, summary) => {
+      try {
+        opts.onEvent?.({ type: 'activity', activity: a, summary, model: streamModel });
+      } catch {
+        // for example a full disk: losing this entry must not cost the work
+      }
+    },
+  });
+  const { readLine } = adapter;
+  const run = await runInvocation(inv, job.worktree, opts.timeoutMs, readLine ? (line) => {
+    for (const signal of readLine(line)) {
+      if (signal.type === 'model') streamModel = signal.model;
+      else activity.accept(signal);
+    }
+  } : undefined);
+  activity.flush();
   const outside = changedFiles(opts.guardPaths[0], before, dirtySnapshot(opts.guardPaths));
-  const model = adapter.actualModel(run.stdout);
+  const model = streamModel ?? adapter.actualModel(run.stdout);
   const result = (outcome: WorkerResult['outcome'], block: WorkerResult['block'] = null, testOutput = ''): WorkerResult =>
     ({ outcome, block, stdout: run.stdout, model, testOutput });
 
@@ -170,12 +241,15 @@ export async function runWorker(opts: {
   const marker = readMarker(job.worktree);
   if (marker) return result('blocked', marker);
   if (run.code !== 0) {
-    return result('error', { kind: 'worker_error', detail: `Mã thoát ${run.code}: ${run.stderr.trim().slice(0, 500)}` });
+    const why = exitReason(run, readLine);
+    return result('error', { kind: 'worker_error', detail: `Mã thoát ${run.code}${why && `: ${why}`}` });
   }
   if (!commitAll(job.worktree, opts.commitMessage, [BLOCKED_MARKER])) {
     return result('no_changes', { kind: 'no_changes', detail: 'Worker không sửa gì' });
   }
+  opts.onEvent?.({ type: 'tests_started' });
   const tests = await runShell(opts.testCommand, job.worktree, opts.timeoutMs);
+  opts.onEvent?.({ type: 'tests_finished', passed: tests.code === 0, timedOut: tests.timedOut });
   const testOutput = `${tests.stdout}${tests.stderr}`.slice(-20000);
   // The tests run code the worker wrote, so they can change the config too.
   return outsideWrite() ?? result('changed', null, testOutput);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { compileTool, resolveDefinition, type ToolDefinition } from '../../src/adapters/definition.js';
+import type { StreamDef } from '../../src/adapters/stream.js';
 import type { WorkerJob } from '../../src/adapters/types.js';
 
 const job = (over: Partial<WorkerJob> = {}): WorkerJob => ({
@@ -103,5 +104,39 @@ describe('resolveDefinition', () => {
   });
   it('rejects missing parent', () => {
     expect(() => resolveDefinition('a', { a: { extends: 'zzz' } })).toThrow(/không tìm thấy/);
+  });
+});
+
+describe('compileTool stream', () => {
+  const stream: StreamDef = {
+    call: { where: [{ path: ['t'], equals: 'call' }], id: ['id'], name: ['name'] },
+    result: { where: [{ path: ['t'], equals: 'result' }], id: ['id'], pass: [{ path: ['ok'], equals: true }], fail: [{ path: ['ok'], equals: false }] },
+    tools: { X: { kind: 'read', target: ['file'] } },
+  };
+  const tool = (s: unknown, mode: 'work' | 'review' = 'work') => compileTool('t', { ...base, modes: {
+    work: { args: ['{prompt}'] }, ...{ [mode]: { args: ['{prompt}'], stream: s as StreamDef } } } }, '/h');
+
+  it('has no readLine without stream', () => {
+    expect(compileTool('t', base, '/h').readLine).toBeNull();
+  });
+  it('exposes readLine for the work mode', () => {
+    expect(tool(stream).readLine!('{"t":"call","id":1,"name":"X","file":"a"}')).toEqual([{ type: 'call', id: '1', kind: 'read', target: 'a' }]);
+  });
+  it('rejects a stream it cannot use, naming the field', () => {
+    const { call: _call, ...noCall } = stream;
+    const fail = (m: object) => ({ ...stream, result: { ...stream.result, fail: [m] } });
+    expect(() => tool(noCall)).toThrow(/modes\.work\.stream\.call/);
+    expect(() => tool('x')).toThrow(/modes\.work\.stream/);
+    expect(() => tool({ ...stream, each: 'content' })).toThrow(/modes\.work\.stream\.each/);
+    expect(() => tool({ ...stream, tools: { X: { kind: 'x', target: [] } } })).toThrow(/modes\.work\.stream\.tools\.X\.kind/);
+    expect(() => tool(fail({ path: ['a'], matches: '(' }))).toThrow(/modes\.work\.stream\.result\.fail/);
+    expect(() => tool(fail({ path: ['a'], equals: 1, matches: 'a' }))).toThrow(/equals, not, matches/);
+    expect(() => tool(fail({ path: ['a'] }))).toThrow(/equals, not, matches/);
+    expect(() => tool({ ...stream, result: { ...stream.result, unfinished: 'x' } })).toThrow(/modes\.work\.stream\.result\.unfinished/);
+    expect(() => tool({ ...stream, model: { where: [], path: 'm' } })).toThrow(/modes\.work\.stream\.model\.path/);
+    expect(() => tool(stream, 'review')).toThrow(/modes\.review/);
+  });
+  it('includes stream in the hash', () => {
+    expect(tool(stream).hash).not.toBe(tool({ ...stream, tools: {} }).hash);
   });
 });

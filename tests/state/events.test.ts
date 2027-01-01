@@ -18,6 +18,16 @@ describe('events', () => {
     const lines = readFileSync(join(runDir(root, 'demo'), 'events.jsonl'), 'utf8').trim().split('\n');
     expect(lines).toHaveLength(2);
   });
+  it('keeps detail, and still reads events without it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'capo-ev-'));
+    const base = { run: 'demo', type: 'run_started' as const, taskId: null, role: 'program' as const,
+      tool: null, modelRequested: null, model: null, summary: 'x' };
+    appendEvent(root, base);
+    appendEvent(root, { ...base, type: 'task_started', taskId: 1, detail: { dependsOn: [2] } });
+    const events = readEvents(root, 'demo');
+    expect('detail' in events[0]).toBe(false);
+    expect(events[1].detail).toEqual({ dependsOn: [2] });
+  });
   it('readEvents returns [] when no log', () => {
     expect(readEvents(mkdtempSync(join(tmpdir(), 'capo-ev-')), 'none')).toEqual([]);
   });

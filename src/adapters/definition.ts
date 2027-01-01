@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
+import { compileStream, type StreamDef } from './stream.js';
 import { FORBIDDEN_FLAGS, type Adapter, type Invocation, type WorkerJob } from './types.js';
 
-export interface ModeDef { args: string[] }
+/** `stream` is for the work mode only: it describes the output that `args` makes the tool print. */
+export interface ModeDef { args: string[]; stream?: StreamDef }
 export interface ToolDefinition {
   extends?: string;
   binary?: string;
@@ -120,6 +122,10 @@ export function compileTool(name: string, def: ToolDefinition, homeDir: string =
   const badModelFlag = containsForbidden(modelFlag);
   if (badModelFlag) throw new Error(`Công cụ "${name}": modelFlag chứa cờ cấm ${badModelFlag}`);
 
+  if (def.modes.review?.stream !== undefined) throw new Error(`Công cụ "${name}": modes.review không được có stream`);
+  const readLine = def.modes.work.stream === undefined
+    ? null : compileStream(`Công cụ "${name}": modes.work.stream`, def.modes.work.stream);
+
   const substitute = (text: string, values: Record<string, string>): string =>
     text.replace(PLACEHOLDER, (_m, key: string) => values[key] ?? `{${key}}`);
 
@@ -130,6 +136,7 @@ export function compileTool(name: string, def: ToolDefinition, homeDir: string =
     hash: hashOf(name, def),
     maxParallel: def.maxParallel ?? null,
     hasMode: (mode) => Boolean(def.modes?.[mode]),
+    readLine,
     build(job: WorkerJob): Invocation {
       const modeDef = def.modes?.[job.mode];
       if (!modeDef) throw new Error(`Công cụ "${name}" không có chế độ ${job.mode}`);

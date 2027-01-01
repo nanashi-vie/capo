@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { main } from '../src/cli.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import { FAKE_TOOL_PATH, fakeDefinition } from './helpers/fakeTool.js';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 async function cli(args: string[], cwd: string, home: string): Promise<{ code: number; out: string }> {
   const lines: string[] = [];
@@ -61,8 +61,12 @@ describe('capo cli', () => {
     const root = project(); const h = home();
     expect((await cli(['tool', 'check', 'fake'], root, h)).code).toBe(0);
     expect((await cli(['tool', 'check', 'claude'], root, h)).code).toBe(0);
+    const notified = join(h, 'notified.log');
+    vi.stubEnv('FAKE_OSASCRIPT_LOG', notified);
     const run = await cli(['run', PLAN], root, h);
     expect(run.code).toBe(2);
+    expect(readFileSync(notified, 'utf8')).toBe(
+      `display notification "Task 1 \\"Một\\" cần thêm thư viện" with title "Capo · ${basename(root)} / demo"\n`);
     const status = await cli(['status', PLAN], root, h);
     expect(status.out).toContain('needs_library');
     expect((await cli(['merge', PLAN], root, h)).code).toBe(2);

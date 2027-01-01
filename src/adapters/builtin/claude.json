@@ -1,5 +1,16 @@
 {"binary":"claude","isolation":"trusted","modelFlag":["--model","{model}"],"commandRule":"Bash({cmd}:*)",
  "modelFrom":{"path":["modelUsage"],"firstKey":true},
  "modes":{
-   "work":{"args":["-p","{prompt}","--output-format","json","--permission-mode","acceptEdits","--allowedTools","Read,Edit,Write,Glob,Grep,{allowCommands}","{modelFlag}"]},
+   "work":{"args":["-p","{prompt}","--output-format","stream-json","--verbose","--permission-mode","acceptEdits","--allowedTools","Read,Edit,Write,Glob,Grep,{allowCommands}","{modelFlag}"],
+     "stream":{"each":["message","content"],
+      "call":{"where":[{"path":["type"],"equals":"tool_use"}],"id":["id"],"name":["name"]},
+      "result":{"where":[{"path":["type"],"equals":"tool_result"}],"id":["tool_use_id"],
+        "pass":[{"path":["is_error"],"not":true}],
+        "fail":[{"path":["is_error"],"equals":true},{"path":["content"],"matches":"^Exit code [1-9]"}],
+        "unfinished":[{"path":["tool_use_result","backgroundTaskId"],"matches":"."}]},
+      "tools":{"Read":{"kind":"read","target":["input","file_path"]},"Glob":{"kind":"read","target":["input","path"]},
+        "Grep":{"kind":"read","target":["input","path"]},"Edit":{"kind":"edit","target":["input","file_path"]},
+        "Write":{"kind":"edit","target":["input","file_path"]},"Bash":{"kind":"command","target":["input","command"]}},
+      "model":{"where":[{"path":["type"],"equals":"assistant"}],"path":["message","model"]},
+      "final":{"where":[{"path":["type"],"equals":"result"}],"path":["result"]}}},
    "review":{"args":["-p","{prompt}","--output-format","json","--permission-mode","default","--allowedTools","Read,Glob,Grep,Bash(git diff:*),Bash(git log:*)","{modelFlag}"]}}}

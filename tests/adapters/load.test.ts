@@ -26,6 +26,7 @@ describe('loadAdapters', () => {
     const a = r.adapters.get('claude-work')!;
     expect(a.maxParallel).toBe(2);
     expect(a.isolation).toBe('trusted');
+    expect(a.readLine).not.toBeNull();
     expect(a.build(job).env.CLAUDE_CONFIG_DIR).toBe(`${h}/.claude-work`);
     expect(r.sources['claude-work']).toBe('user');
   });

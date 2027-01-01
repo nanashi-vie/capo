@@ -14,6 +14,8 @@ describe('claude built-in', () => {
     const args = claude.build(job({ model: 'sonnet' })).args;
     expect(args[args.indexOf('-p') + 1]).toBe('PROMPT');
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
+    expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json');
+    expect(args).toContain('--verbose'); // claude refuses stream-json without it
     expect(args.join(' ')).toContain('Bash(npm test:*)');
     expect(args[args.indexOf('--model') + 1]).toBe('sonnet');
     expect(claude.build(job()).args).not.toContain('--model');
@@ -21,10 +23,15 @@ describe('claude built-in', () => {
   it('review mode is read-only', () => {
     const args = claude.build(job({ mode: 'review' })).args;
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('default');
+    expect(args[args.indexOf('--output-format') + 1]).toBe('json');
+    expect(args).not.toContain('--verbose');
     const joined = args.join(' ');
     expect(joined).not.toContain('Edit');
     expect(joined).not.toContain('Write');
     expect(claude.hasMode('review')).toBe(true);
+  });
+  it('says how to read its output while it works', () => {
+    expect(claude.readLine).not.toBeNull();
   });
   it('reads the real model', () => {
     expect(claude.actualModel('{"modelUsage":{"claude-opus-4":{}}}')).toBe('claude-opus-4');
