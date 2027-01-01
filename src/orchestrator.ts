@@ -19,7 +19,9 @@ import { STATE_DIR, stateDir } from './paths.js';
 import { ReviewError, runReview } from './review.js';
 import { nextRunnable } from './scheduler.js';
 import { runDir } from './state/store.js';
-import { appendEvent, type BlockSource, type CapoEvent, type EventDetails, type EventType } from './state/events.js';
+import {
+  appendEvent, type BlockSource, type CapoEvent, type EventDetails, type EventType, type TestStage,
+} from './state/events.js';
 import {
   initState, loadState, recoverInterrupted, saveState, type BlockKind, type RunState, type TaskState,
 } from './state/store.js';
@@ -223,6 +225,13 @@ async function runPlanLocked(
 
   const timeoutMs = config.workerTimeoutMinutes * 60_000;
 
+  const afterMerge = (stage: TestStage) => (stage === 'merge' ? ' (sau khi gộp thử)' : '');
+  const emitTestsStarted = (taskId: number, stage: TestStage) =>
+    emit('tests_started', taskId, 'program', `Bắt đầu chạy test${afterMerge(stage)}`, { detail: { stage } });
+  const emitTestsFinished = (taskId: number, stage: TestStage, passed: boolean, timedOut: boolean) =>
+    emit('tests_finished', taskId, 'program', `${timedOut ? 'Test quá giờ' : passed ? 'Test qua' : 'Test hỏng'}${afterMerge(stage)}`,
+      { detail: { stage, passed, timedOut, command: config.testCommand } });
+
   /** Returns why the task could not be merged, or null once it is on feat/<slug> and recorded. */
   const mergeAndTest = async (task: PlanTask, summary: string, model: string | null): Promise<TaskState['block']> => {
     resetWorktree(testWt, featBranch);
@@ -230,7 +239,9 @@ async function runPlanLocked(
       return { kind: 'merge_conflict', detail: 'Gộp vào nhánh tổng bị xung đột' };
     }
     const merged = git(testWt, ['rev-parse', 'HEAD']).trim();
+    emitTestsStarted(task.id, 'merge');
     const tests = await runShell(config.testCommand, testWt, timeoutMs);
+    emitTestsFinished(task.id, 'merge', tests.code === 0, tests.timedOut);
     if (tests.code !== 0) {
       resetWorktree(testWt, featBranch);
       return { kind: 'tests_failed_after_merge', detail: tests.timedOut ? 'Test sau gộp quá giờ' : `${tests.stdout}${tests.stderr}`.slice(-500) };
@@ -314,6 +325,10 @@ async function runPlanLocked(
         job: { worktree: wt, prompt: buildBrief(plan, task, specPath, notes), model: task.model, policy, mode: 'work' },
         guardPaths: [repoRoot, integ], configGuard: guard, timeoutMs, testCommand: config.testCommand,
         commitMessage: `feat: task ${task.id} ${task.name}`,
+        onEvent: (e) => {
+          if (e.type === 'tests_started') emitTestsStarted(task.id, 'worker');
+          else emitTestsFinished(task.id, 'worker', e.passed, e.timedOut);
+        },
       });
       emit('worker_finished', task.id, 'worker', `Worker kết thúc: ${result.outcome}`,
         { tool: task.tool, modelRequested: task.model, model: result.model, detail: { outcome: result.outcome } });

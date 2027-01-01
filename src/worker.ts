@@ -120,6 +120,11 @@ export interface WorkerResult {
   testOutput: string;
 }
 
+/** What happens inside runWorker while it is still busy. */
+export type WorkerEvent =
+  | { type: 'tests_started' }
+  | { type: 'tests_finished'; passed: boolean; timedOut: boolean };
+
 const MARKER_KINDS: BlockKind[] = ['needs_permission', 'needs_library', 'plan_change'];
 
 function readMarker(worktree: string): { kind: BlockKind; detail: string } | null {
@@ -140,7 +145,7 @@ function hasChanges(worktree: string): boolean {
 
 export async function runWorker(opts: {
   adapter: Adapter; job: WorkerJob; guardPaths: string[]; configGuard: ConfigGuard; timeoutMs: number;
-  testCommand: string; commitMessage: string;
+  testCommand: string; commitMessage: string; onEvent?: (e: WorkerEvent) => void;
 }): Promise<WorkerResult> {
   const { adapter, job, configGuard } = opts;
   // A change that is already there was not made by this worker: put it back before counting.
@@ -176,7 +181,9 @@ export async function runWorker(opts: {
   if (!commitAll(job.worktree, opts.commitMessage, [BLOCKED_MARKER])) {
     return result('no_changes', { kind: 'no_changes', detail: 'Worker không sửa gì' });
   }
+  opts.onEvent?.({ type: 'tests_started' });
   const tests = await runShell(opts.testCommand, job.worktree, opts.timeoutMs);
+  opts.onEvent?.({ type: 'tests_finished', passed: tests.code === 0, timedOut: tests.timedOut });
   const testOutput = `${tests.stdout}${tests.stderr}`.slice(-20000);
   // The tests run code the worker wrote, so they can change the config too.
   return outsideWrite() ?? result('changed', null, testOutput);

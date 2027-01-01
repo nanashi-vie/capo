@@ -356,6 +356,27 @@ describe('event details', () => {
     await runPlan(root, PLAN_PATH, d);
     expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'review' }]);
   });
+
+  it('logs both test runs in the order they happen', async () => {
+    const root = project(planText([{ id: 1 }]));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(readEvents(root, 'demo').map((e) => e.type)).toEqual([
+      'run_started', 'task_started', 'worker_started', 'tests_started', 'tests_finished', 'worker_finished',
+      'review_passed', 'tests_started', 'tests_finished', 'task_merged', 'run_awaiting_merge']);
+    expect(details(root, 'tests_started', 1)).toEqual([{ stage: 'worker' }, { stage: 'merge' }]);
+    expect(details(root, 'tests_finished', 1)).toEqual([
+      { stage: 'worker', passed: true, timedOut: false, command: 'echo ok' },
+      { stage: 'merge', passed: true, timedOut: false, command: 'echo ok' }]);
+  });
+
+  it('logs a test run that fails after the merge', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const testCommand = 'case "$PWD" in */_test) exit 1;; esac';
+    writeFileSync(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand }));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(details(root, 'tests_finished', 1)[1]).toEqual({ stage: 'merge', passed: false, timedOut: false, command: testCommand });
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'tests_failed_after_merge', source: 'program' }]);
+  });
 });
 
 describe('config changed while workers run', () => {

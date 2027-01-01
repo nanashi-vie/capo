@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInvocation, runWorker, buildBrief } from '../src/worker.js';
+import { runInvocation, runWorker, buildBrief, type WorkerEvent } from '../src/worker.js';
 import { BLOCKED_MARKER } from '../src/paths.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded, git } from '../src/git.js';
 import { ConfigGuard } from '../src/guard.js';
@@ -65,6 +65,14 @@ describe('runWorker', () => {
     const r = await promise;
     expect(r.outcome).toBe('outside_write');
     expect(r.block?.detail).toContain('stray.txt');
+  });
+  it('reports its test run only when the worker changed something', async () => {
+    const seen: WorkerEvent[] = [];
+    await run('write', { testCommand: 'exit 1', onEvent: (e) => seen.push(e) }).promise;
+    expect(seen).toEqual([{ type: 'tests_started' }, { type: 'tests_finished', passed: false, timedOut: false }]);
+    const none: WorkerEvent[] = [];
+    await run('none', { onEvent: (e) => none.push(e) }).promise;
+    expect(none).toEqual([]);
   });
   it('crash without changes -> error', async () => {
     const { promise } = run('crash');
