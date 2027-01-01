@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fake coding tool for tests. argv[2] = prompt. Mode comes from "FAKE_MODE=<mode>" in the prompt, else env FAKE_MODE.
-// Modes: write | own (only its own task-<n>.txt) | none | hang | block | outside | crash | escape | conflict | tamper | tamperhang | tampertool | writecrash | once
+// Modes: write | own (only its own task-<n>.txt) | none | hang | block | outside | crash | escape | conflict | tamper | tamperhang | tampertool | writecrash | once | autherror
 // Optional env: FAKE_PID_FILE, FAKE_LOG (append start/end lines), FAKE_DELAY_MS (wait before acting),
 // FAKE_LINGER_MS (keep running after acting), FAKE_OUTSIDE_DIR, FAKE_TEST_COMMAND (the command "tamper" writes),
 // FAKE_VERDICT (answer like a reviewer: pass | fail).
@@ -27,6 +27,10 @@ switch (mode) {
     break;
   case 'writecrash':
     writeFileSync('inside.txt', 'ok');
+    process.exit(1);
+    break;
+  case 'autherror': // what claude prints when its login has expired: exit 1, nothing on stderr
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate: OAuth session expired' }));
     process.exit(1);
     break;
   case 'once':

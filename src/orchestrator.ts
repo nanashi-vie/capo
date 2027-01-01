@@ -366,7 +366,7 @@ async function runPlanLocked(
         return;
       }
       emit('review_failed', task.id, 'judge', verdict.verdict.notes,
-        { tool: 'claude', modelRequested: config.reviewModel, model: verdict.model });
+        { tool: 'claude', modelRequested: config.reviewModel, model: verdict.model, detail: { notes: verdict.verdict.items } });
       if (verdict.verdict.planChange) return block(task, 'plan_change', verdict.verdict.planChange, 'review');
       if (ts.attempts < config.maxReviewRetries) {
         ts.attempts += 1;

@@ -15,7 +15,7 @@ import { makeRepo } from './helpers/tmpRepo.js';
 import type { runReview } from '../src/review.js';
 
 const PLAN_PATH = 'docs/superpowers/plans/2026-11-23-demo.md';
-const PASS = { verdict: { verdict: 'pass' as const, notes: '', planChange: null }, model: 'rev-1' };
+const PASS = { verdict: { verdict: 'pass' as const, notes: '', items: [], planChange: null }, model: 'rev-1' };
 
 interface T { id: number; wait?: string; tool?: string; body?: string }
 function planText(tasks: T[], status = 'đã duyệt'): string {
@@ -355,6 +355,15 @@ describe('event details', () => {
     d.review = vi.fn(async () => { throw new ReviewError('timeout', 'quá giờ'); }) as never;
     await runPlan(root, PLAN_PATH, d);
     expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'review' }]);
+  });
+
+  it('logs the review items', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => PASS).mockResolvedValueOnce({
+      verdict: { verdict: 'fail', notes: 'dài dòng', items: ['Thiếu test', 'Sai tên'], planChange: null }, model: null } as never) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'review_failed', 1)).toEqual([{ notes: ['Thiếu test', 'Sai tên'] }]);
   });
 
   it('logs both test runs in the order they happen', async () => {
