@@ -14,7 +14,8 @@ describe('agy built-in', () => {
   it('builds headless accept-edits command', () => {
     const args = agy.build(job({ model: 'gemini-4-hydrogen-low' })).args;
     expect(args[args.indexOf('-p') + 1]).toBe('PROMPT');
-    expect(args[args.indexOf('--output-format') + 1]).toBe('json');
+    expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json');
+    expect(agy.readLine).not.toBeNull();
     expect(args[args.indexOf('--mode') + 1]).toBe('accept-edits');
     expect(args[args.indexOf('--model') + 1]).toBe('gemini-4-hydrogen-low');
     expect(agy.build(job()).args).not.toContain('--model');
