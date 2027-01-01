@@ -417,3 +417,92 @@ describe('config changed while workers run', () => {
     expect([second.status, (await running).status]).toEqual(['awaiting_merge', 'awaiting_merge']);
   });
 });
+
+describe('tasks that finish while another one is being merged', () => {
+  const INTEG = join('.capo', 'worktrees', 'demo', '_integration');
+  const setUp = (tasks: T[], test: string, maxParallel = 3) => {
+    const root = project(planText(tasks), maxParallel);
+    // Only the tests after a merge matter here, so the ones in a task's own worktree return at once.
+    const testCommand = `case "$PWD" in */task-*) exit 0;; esac; ${test}`;
+    writeFileSync(join(root, '.capo', 'config.json'), JSON.stringify({ testCommand, maxParallel }));
+    return root;
+  };
+  /** `first` merges at once; `second` and `third` act while the tests after that merge are still running. */
+  const tools = (modes: Record<string, [mode: string, env?: Record<string, string>]>) => {
+    const d = deps();
+    for (const [name, [mode, extraEnv]] of Object.entries(modes)) d.adapters!.set(name, fakeAdapter(name, mode, { extraEnv }));
+    return d;
+  };
+  const LATER = { FAKE_DELAY_MS: '700' };
+  const filesOn = (root: string, branch: string) =>
+    git(root, ['ls-tree', '--name-only', branch]).split('\n').filter((f) => f.startsWith('task-'));
+
+  it('keeps the merge of one task when the tests of another one fail', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }, { id: 2, tool: 'second' }], 'test -e task-2.txt; r=$?; sleep 1.5; exit $r');
+    const state = await runPlan(root, PLAN_PATH, tools({ first: ['own'], second: ['own', LATER] }));
+    expect(state.tasks[1].block?.kind).toBe('tests_failed_after_merge');
+    expect(state.tasks[2].status).toBe('merged');
+    expect(filesOn(root, 'feat/demo')).toEqual(['task-2.txt']);
+  });
+
+  it('does not start a task from a merge whose tests have not passed', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }, { id: 2, tool: 'second' }, { id: 3, tool: 'first' }],
+      'test ! -e task-1.txt; r=$?; sleep 1.5; exit $r', 2);
+    // Task 2 stops early, which lets task 3 start in the middle of the tests of task 1.
+    const state = await runPlan(root, PLAN_PATH, tools({ first: ['own'], second: ['block', LATER] }));
+    expect(state.tasks[1].block?.kind).toBe('tests_failed_after_merge');
+    expect(state.tasks[3]).toMatchObject({ status: 'merged', block: null });
+    expect(filesOn(root, 'feat/demo')).toEqual(['task-3.txt']);
+  });
+
+  it('runs the worker again when a task is retried after those tests failed', async () => {
+    const log = logFile();
+    const root = setUp([{ id: 1, tool: 'first' }], 'exit 1');
+    const run = () => runPlan(root, PLAN_PATH, tools({ first: ['own', { FAKE_LOG: log }] }));
+    expect((await run()).tasks[1].block?.kind).toBe('tests_failed_after_merge');
+    retryTask(root, 'demo', 1);
+    await run();
+    expect(readLog(log).filter((l) => l.event === 'start')).toHaveLength(2);
+    expect(filesOn(root, 'feat/demo')).toEqual([]);
+  });
+
+  it('runs those tests where the libraries of the plan are installed', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }], 'test -e node_modules/lib');
+    const install = 'mkdir node_modules && touch node_modules/lib && echo node_modules/ > .gitignore';
+    writeFileSync(join(root, PLAN_PATH), planText([{ id: 1, tool: 'first' }]).replace('### Task 1', `## Thư viện cần thêm\n- \`${install}\`\n\n### Task 1`));
+    const state = await runPlan(root, PLAN_PATH, tools({ first: ['own'] }));
+    expect(state.tasks[1]).toMatchObject({ status: 'merged', block: null });
+    expect(git(root, ['show', 'feat/demo:.gitignore'])).toBe('node_modules/\n');
+  });
+
+  const ARTIFACT = 'echo x > artifact.txt; sleep 1.5; rm artifact.txt';
+  it('does not blame a worker that ends during those tests for the files they make', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }, { id: 2, tool: 'second' }], ARTIFACT);
+    const state = await runPlan(root, PLAN_PATH, tools({ first: ['own'], second: ['own', LATER] }));
+    expect(state.tasks[2]).toMatchObject({ status: 'merged', block: null });
+    expect(state.status).toBe('awaiting_merge');
+  });
+
+  it('does not blame a worker that starts during those tests for the files they make', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }, { id: 2, tool: 'second' }, { id: 3, tool: 'third' }], ARTIFACT, 2);
+    const state = await runPlan(root, PLAN_PATH,
+      tools({ first: ['own'], second: ['block', LATER], third: ['own', { FAKE_DELAY_MS: '1500' }] }));
+    expect(state.tasks[3]).toMatchObject({ status: 'merged', block: null });
+  });
+
+  it('blocks a worker that writes into the integration worktree', async () => {
+    const root = setUp([{ id: 1, tool: 'evil' }], 'true');
+    const state = await runPlan(root, PLAN_PATH, tools({ evil: ['outside', { FAKE_OUTSIDE_DIR: join(root, INTEG) }] }));
+    expect(state.tasks[1].block?.kind).toBe('outside_write');
+    expect(state.tasks[1].block?.detail).toContain(join(INTEG, 'stray.txt'));
+  });
+
+  it('blocks a worker that writes into the integration worktree during those tests, even if it ends after them', async () => {
+    const root = setUp([{ id: 1, tool: 'first' }, { id: 2, tool: 'evil' }], 'sleep 1.5');
+    const state = await runPlan(root, PLAN_PATH, tools({ first: ['own'],
+      evil: ['outside', { FAKE_OUTSIDE_DIR: join(root, INTEG), ...LATER, FAKE_LINGER_MS: '2500' }] }));
+    expect(state.tasks[1].status).toBe('merged');
+    expect(state.tasks[2].block?.kind).toBe('outside_write');
+    expect(state.tasks[2].block?.detail).toContain(join(INTEG, 'stray.txt'));
+  });
+});

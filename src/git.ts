@@ -48,6 +48,23 @@ export function integrationWorktree(repoRoot: string, slug: string): string {
   return path;
 }
 
+/** Where merges are tried and tested. Detached, so nothing that happens here moves feat/<slug>. */
+export function testWorktree(repoRoot: string, slug: string): string {
+  const path = join(wtRoot(repoRoot, slug), '_test');
+  if (!existsSync(path)) {
+    mkdirSync(wtRoot(repoRoot, slug), { recursive: true });
+    git(repoRoot, ['worktree', 'add', '--detach', path, featOf(slug)]);
+  }
+  return path;
+}
+
+/** Drops a half-done merge, edits and stray files. Ignored files, such as installed libraries, stay. */
+export function resetWorktree(worktree: string, ref: string): void {
+  try { git(worktree, ['merge', '--abort']); } catch { /* no merge in progress */ }
+  git(worktree, ['reset', '--hard', ref]);
+  git(worktree, ['clean', '-fd']);
+}
+
 export function removeTaskWorktree(repoRoot: string, slug: string, taskId: number): void {
   const path = join(wtRoot(repoRoot, slug), `task-${taskId}`);
   if (existsSync(path)) {

@@ -98,7 +98,7 @@ Việc 4  Test tích hợp      giao cho: claude-opus    chờ: 2, 3
 3. Gọi công cụ được chỉ định ở chế độ không tương tác, với cấu hình quyền hẹp.
 4. Thu kết quả (diff, kết quả test, đầu ra của công cụ).
 5. Gọi phiên PM phán đoán để review theo spec và plan.
-6. Review qua → gộp vào `feat/<tên-task>`, chạy test. Không qua → giao lại cho worker kèm nhận xét (giới hạn số lần, mặc định 2), quá giới hạn thì dừng việc đó và hỏi người dùng.
+6. Review qua → gộp thử và chạy test trong worktree thử riêng, mỗi lần một việc; test qua thì mới đưa `feat/<tên-task>` tới bản đã gộp, nên nhánh này luôn là code đã qua test (người dùng đã duyệt, 2027-01-01). Không qua → giao lại cho worker kèm nhận xét (giới hạn số lần, mặc định 2), quá giới hạn thì dừng việc đó và hỏi người dùng.
 
 ### 6.4 Quyền
 - Một file quy định quyền chung; mỗi công cụ có **file khai báo** (JSON) mô tả cách dịch quyền đó sang cờ dòng lệnh/cấu hình của công cụ. Chương trình biên dịch file khai báo thành adapter và áp cùng các cổng an toàn cho mọi công cụ (xem `2026-11-24-tool-adapters-design.md`). Cờ/cấu hình cụ thể của từng công cụ cần kiểm tra khi dựng.
