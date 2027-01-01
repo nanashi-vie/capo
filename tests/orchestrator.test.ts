@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runPlan, retryTask, mergeToDev, preflightTools, type RunDeps } from '../src/orchestrator.js';
@@ -314,5 +314,106 @@ describe('deferred minors', () => {
     const state = await runPlan(root, PLAN_PATH, d);
     expect(state.tasks[1].block?.kind).toBe('review_limit');
     expect(readLog(log).filter((l) => l.event === 'start')).toHaveLength(3);
+  });
+});
+
+describe('config changed while workers run', () => {
+  const CONFIG = JSON.stringify({ testCommand: 'echo ok', maxParallel: 3 });
+  const configOf = (root: string) => readFileSync(join(root, '.capo', 'config.json'), 'utf8');
+  const withTool = (d: ReturnType<typeof deps>, name: string, mode: string, extraEnv: Record<string, string>) => {
+    d.adapters!.set(name, fakeAdapter(name, mode, { extraEnv }));
+    return d;
+  };
+
+  it('never executes a test command written by a worker, even after retry and run', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const proof = join(mkdtempSync(join(tmpdir(), 'capo-proof-')), 'executed');
+    const first = await runPlan(root, PLAN_PATH, withTool(deps(), 'fake', 'tamper', { FAKE_OUTSIDE_DIR: root, FAKE_TEST_COMMAND: `touch ${proof}` }));
+    expect(first.tasks[1].block?.kind).toBe('outside_write');
+
+    retryTask(root, 'demo', 1);
+    const second = await runPlan(root, PLAN_PATH, deps());
+    expect(second.status).toBe('awaiting_merge');
+    expect(existsSync(proof)).toBe(false);
+    expect(configOf(root)).toBe(CONFIG);
+  });
+
+  it('names the changed file, keeps a copy of it and logs the restore', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const state = await runPlan(root, PLAN_PATH, withTool(deps(), 'fake', 'tamper', { FAKE_OUTSIDE_DIR: root }));
+    const detail = state.tasks[1].block!.detail;
+    expect(detail).toContain('.capo/config.json');
+    const saved = /\.capo\/runs\/demo\/tampered\/[^\s,]+/.exec(detail)![0];
+    expect(readFileSync(join(root, saved, 'config.json'), 'utf8')).toBe('{"testCommand":"evil"}');
+    const restored = readEvents(root, 'demo').filter((e) => e.type === 'config_restored');
+    expect(restored).toHaveLength(1);
+    expect(restored[0].summary).toContain('.capo/config.json');
+  });
+
+  it('removes a tool definition added by a worker', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const state = await runPlan(root, PLAN_PATH, withTool(deps(), 'fake', 'tampertool', { FAKE_OUTSIDE_DIR: root }));
+    expect(state.tasks[1].block?.kind).toBe('outside_write');
+    expect(state.tasks[1].block?.detail).toContain('.capo/tools');
+    expect(existsSync(join(root, '.capo', 'tools', 'evil.json'))).toBe(false);
+  });
+
+  it('blocks every worker that was running, not only the first to finish, and spares later ones', async () => {
+    const root = project(planText([{ id: 1, tool: 'evil' }, { id: 2 }, { id: 3, tool: 'later' }]), 2);
+    const config = configOf(root);
+    // evil acts once both are running and outlives the innocent one, which is therefore checked first.
+    const d = withTool(deps(), 'evil', 'tamper', { FAKE_OUTSIDE_DIR: root, FAKE_DELAY_MS: '600', FAKE_LINGER_MS: '1400' });
+    withTool(d, 'fake', 'write', { FAKE_DELAY_MS: '1200' });
+    withTool(d, 'later', 'write', {});
+    const state = await runPlan(root, PLAN_PATH, d);
+    expect(state.tasks[1].block?.kind).toBe('outside_write');
+    expect(state.tasks[2].block?.kind).toBe('outside_write');
+    expect(state.tasks[3].status).toBe('merged');
+    expect(configOf(root)).toBe(config);
+  });
+
+  it('blocks a task whose test run changes the config', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const file = join(root, '.capo', 'config.json');
+    const config = JSON.stringify({ testCommand: `echo changed > '${file}'` });
+    writeFileSync(file, config);
+    const state = await runPlan(root, PLAN_PATH, deps());
+    expect(state.tasks[1].block?.kind).toBe('outside_write');
+    expect(configOf(root)).toBe(config);
+  });
+
+  it('restores the config when something other than a worker changed it before the run ends', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const d = deps({ review: (async () => {
+      writeFileSync(join(root, '.capo', 'config.json'), '{"testCommand":"evil"}');
+      return PASS;
+    }) as unknown as typeof runReview });
+    const state = await runPlan(root, PLAN_PATH, d);
+    expect(state.status).toBe('awaiting_merge');
+    expect(configOf(root)).toBe(CONFIG);
+    expect(readEvents(root, 'demo').some((e) => e.type === 'config_restored')).toBe(true);
+    // No task shows it, so the user has to be told.
+    expect(d.notify).toHaveBeenCalledWith('Capo', expect.stringContaining('.capo/config.json'));
+  });
+
+  it('refuses to start another plan while a running one has a different config', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const other = 'docs/superpowers/plans/2026-11-24-other.md';
+    writeFileSync(join(root, other), planText([{ id: 1 }]));
+    const running = runPlan(root, PLAN_PATH, withTool(deps(), 'fake', 'tamper', { FAKE_OUTSIDE_DIR: root, FAKE_LINGER_MS: '1000' }));
+    while (configOf(root) === CONFIG) await new Promise((r) => setTimeout(r, 10));
+    await expect(runPlan(root, other, deps())).rejects.toThrow(/plan "demo" đang chạy/);
+    expect((await running).tasks[1].block?.kind).toBe('outside_write');
+    expect((await runPlan(root, other, deps())).status).toBe('awaiting_merge');
+  });
+
+  it('still runs two plans at once when the config is the same', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const other = 'docs/superpowers/plans/2026-11-24-other.md';
+    writeFileSync(join(root, other), planText([{ id: 1 }]));
+    const running = runPlan(root, PLAN_PATH, deps({ env: { FAKE_LINGER_MS: '800' } }));
+    await new Promise((r) => setTimeout(r, 200));
+    const second = await runPlan(root, other, deps());
+    expect([second.status, (await running).status]).toEqual(['awaiting_merge', 'awaiting_merge']);
   });
 });

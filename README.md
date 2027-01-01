@@ -108,7 +108,10 @@ Các ví dụ trên chỉ là điểm xuất phát: bạn phải tự kiểm c�
 
 ## Lưu ý khi chạy
 
-- Đừng sửa file trong repo gốc (checkout chính) khi `capo run` đang chạy: bộ canh gác coi đó là worker ghi ra ngoài và chặn việc (`outside_write`).
-- Chỉ một `capo run` cho mỗi plan tại một thời điểm (khóa pid trong `.capo/runs/<slug>/lock`). Ctrl-C giết các worker đang chạy; chạy lại để tiếp tục.
+- Đừng sửa file trong repo gốc (checkout chính) khi `capo run` đang chạy: bộ canh gác coi đó là worker ghi ra ngoài và chặn việc (`outside_write`). Lý do chặn ghi tên các file đã đổi.
+- Cấu hình (`.capo/config.json`, `.capo/permissions.json`, `.capo/tools/`) được giữ như lúc bắt đầu chạy. Nếu nó bị đổi giữa chừng, `capo` chặn các việc đang chạy lúc đó, trả cấu hình về bản đầu, cất bản bị đổi vào `.capo/runs/<slug>/tampered/`, ghi sự kiện `config_restored` và báo bạn. Bạn tự sửa cấu hình lúc đang chạy cũng bị trả về như vậy, nên hãy đợi chạy xong hoặc Ctrl-C trước.
+- Khi một plan đang chạy mà cấu hình đã khác lúc nó bắt đầu, `capo` không cho plan khác trong repo bắt đầu.
+- Hạn chế: nếu chính `capo` bị giết đột ngột (`kill -9`, đóng cửa sổ terminal, mất điện) thì nó không kịp khôi phục. Hãy xem lại `.capo/config.json` trước khi chạy tiếp.
+- Chỉ một `capo run` cho mỗi plan tại một thời điểm (khóa pid trong `.capo/runs/<slug>/lock`). Ctrl-C giết các worker đang chạy và khôi phục cấu hình; chạy lại để tiếp tục.
 - Sửa file khai báo công cụ (kể cả `agy.json` dựng sẵn), hoặc đổi danh sách lệnh được phép (`testCommand` / `permissions.json`), thì phải chạy lại `capo tool check <tên>`: bản xác minh gắn với cả hai.
 - Việc đang chạy và việc khác ghi vào worktree của nhau chưa được phát hiện (hạn chế đã biết).

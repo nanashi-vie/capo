@@ -16,7 +16,7 @@ The orchestrator (project 1) is implemented in `src/`; the viewer (project 2) ha
 - `LICENSE`: project license.
 - `package.json`, `tsconfig.json`, `vitest.config.ts`: TypeScript/Node >= 20 project; `npm test`, `npm run build`.
 - `README.md`: plan input format, commands, how to add tools.
-- `src/`: orchestrator source (paths, plan, state, scheduler, git, adapters, worker, review, orchestrator, cli). Built-in tool definitions in `src/adapters/builtin/`.
+- `src/`: orchestrator source (paths, plan, state, scheduler, git, guard, adapters, worker, review, orchestrator, cli). Built-in tool definitions in `src/adapters/builtin/`.
 - `tests/`: vitest tests, one file per source file, helpers in `tests/helpers/`, fake tool in `tests/fixtures/`.
 - `skills/capo-plan/`: add-on skill that tells the planner how to format plans for `capo`.
 - `.claude/settings.json`: Claude Code project settings (commit/PR attribution disabled).

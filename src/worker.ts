@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter, Invocation, WorkerJob } from './adapters/types.js';
-import { commitAll, dirtySnapshot, git } from './git.js';
-import { BLOCKED_MARKER, stateDir } from './paths.js';
+import { changedFiles, commitAll, dirtySnapshot, git } from './git.js';
+import { describeIncidents, type ConfigGuard } from './guard.js';
+import { BLOCKED_MARKER } from './paths.js';
 import type { Plan, PlanTask } from './plan/parse.js';
 import type { BlockKind } from './state/store.js';
 
@@ -24,6 +24,9 @@ export function killAllChildren(): void {
   liveGroups.clear();
 }
 
+/** Synchronous clean-up to run when capo itself is interrupted, after its workers have been killed. */
+export const interruptHooks = new Set<() => void>();
+
 let handlersInstalled = false;
 export function installSignalHandlers(): void {
   if (handlersInstalled) return;
@@ -31,6 +34,13 @@ export function installSignalHandlers(): void {
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.once(sig, () => {
       killAllChildren();
+      for (const hook of interruptHooks) {
+        try {
+          hook();
+        } catch (err) {
+          console.error((err as Error).message);
+        }
+      }
       process.exit(sig === 'SIGINT' ? 130 : 143);
     });
   }
@@ -123,42 +133,39 @@ function readMarker(worktree: string): { kind: BlockKind; detail: string } | nul
   }
 }
 
-/** Fingerprint of the files that control what capo runs; they are git-excluded so status cannot see them. */
-function configFingerprint(paths: string[]): string {
-  const h = createHash('sha256');
-  for (const p of paths) {
-    const base = stateDir(p);
-    const files = ['config.json', 'permissions.json'].map((f) => join(base, f));
-    const toolsDir = join(base, 'tools');
-    if (existsSync(toolsDir)) files.push(...readdirSync(toolsDir).sort().map((f) => join(toolsDir, f)));
-    for (const f of files) {
-      h.update(f);
-      if (existsSync(f)) h.update(readFileSync(f));
-    }
-  }
-  return h.digest('hex');
-}
-
 function hasChanges(worktree: string): boolean {
   return git(worktree, ['status', '--porcelain', '--', '.', `:(exclude)${BLOCKED_MARKER}`]).trim() !== '';
 }
 
 export async function runWorker(opts: {
-  adapter: Adapter; job: WorkerJob; guardPaths: string[]; timeoutMs: number;
+  adapter: Adapter; job: WorkerJob; guardPaths: string[]; configGuard: ConfigGuard; timeoutMs: number;
   testCommand: string; commitMessage: string;
 }): Promise<WorkerResult> {
-  const { adapter, job } = opts;
-  const before = { git: dirtySnapshot(opts.guardPaths), config: configFingerprint(opts.guardPaths) };
+  const { adapter, job, configGuard } = opts;
+  // A change that is already there was not made by this worker: put it back before counting.
+  configGuard.enforce();
+  const earlier = configGuard.incidents.length;
+  const before = dirtySnapshot(opts.guardPaths);
   const inv = adapter.build(job);
   const run = await runInvocation(inv, job.worktree, opts.timeoutMs);
-  const after = { git: dirtySnapshot(opts.guardPaths), config: configFingerprint(opts.guardPaths) };
+  const outside = changedFiles(opts.guardPaths[0], before, dirtySnapshot(opts.guardPaths));
   const model = adapter.actualModel(run.stdout);
   const result = (outcome: WorkerResult['outcome'], block: WorkerResult['block'] = null, testOutput = ''): WorkerResult =>
     ({ outcome, block, stdout: run.stdout, model, testOutput });
 
-  if (JSON.stringify(before) !== JSON.stringify(after)) {
-    return result('outside_write', { kind: 'outside_write', detail: 'Worker đã thay đổi file ngoài worktree' });
-  }
+  const outsideWrite = (): WorkerResult | null => {
+    configGuard.enforce();
+    const incidents = configGuard.incidents.slice(earlier);
+    const files = [...new Set([...outside, ...incidents.flatMap((i) => i.files)])];
+    if (files.length === 0) return null;
+    const restored = incidents.length > 0 ? `; ${describeIncidents(incidents)}` : '';
+    return result('outside_write', {
+      kind: 'outside_write', detail: `File ngoài worktree bị thay đổi khi worker đang chạy: ${files.join(', ')}${restored}`,
+    });
+  };
+
+  const stray = outsideWrite();
+  if (stray) return stray;
   if (run.timedOut) return result('timeout', { kind: 'timeout', detail: `Quá ${Math.round(opts.timeoutMs / 1000)} giây` });
   const marker = readMarker(job.worktree);
   if (marker) return result('blocked', marker);
@@ -170,5 +177,6 @@ export async function runWorker(opts: {
   }
   const tests = await runShell(opts.testCommand, job.worktree, opts.timeoutMs);
   const testOutput = `${tests.stdout}${tests.stderr}`.slice(-20000);
-  return result('changed', null, testOutput);
+  // The tests run code the worker wrote, so they can change the config too.
+  return outsideWrite() ?? result('changed', null, testOutput);
 }

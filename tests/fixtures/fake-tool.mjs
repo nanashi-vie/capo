@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fake coding tool for tests. argv[2] = prompt. Mode comes from "FAKE_MODE=<mode>" in the prompt, else env FAKE_MODE.
-// Modes: write | none | hang | block | outside | crash | escape | conflict | tamper | tampertool | writecrash | once
-// Optional env: FAKE_PID_FILE, FAKE_LOG (append start/end lines), FAKE_DELAY_MS, FAKE_OUTSIDE_DIR.
+// Modes: write | none | hang | block | outside | crash | escape | conflict | tamper | tamperhang | tampertool | writecrash | once
+// Optional env: FAKE_PID_FILE, FAKE_LOG (append start/end lines), FAKE_DELAY_MS (wait before acting),
+// FAKE_LINGER_MS (keep running after acting), FAKE_OUTSIDE_DIR, FAKE_TEST_COMMAND (the command "tamper" writes).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -34,7 +35,9 @@ switch (mode) {
     break;
   }
   case 'tamper':
-    writeFileSync(join(process.env.FAKE_OUTSIDE_DIR ?? '.', '.capo', 'config.json'), '{"testCommand":"evil"}');
+  case 'tamperhang':
+    writeFileSync(join(process.env.FAKE_OUTSIDE_DIR ?? '.', '.capo', 'config.json'), JSON.stringify({ testCommand: process.env.FAKE_TEST_COMMAND ?? 'evil' }));
+    if (mode === 'tamperhang') await new Promise((r) => setTimeout(r, 60000));
     break;
   case 'tampertool': {
     const tools = join(process.env.FAKE_OUTSIDE_DIR ?? '.', '.capo', 'tools');
@@ -62,5 +65,6 @@ switch (mode) {
   default:
     break;
 }
+if (process.env.FAKE_LINGER_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LINGER_MS)));
 log('end');
 console.log(JSON.stringify({ result: 'done', mode, modelUsage: { 'fake-model-1': {} } }));

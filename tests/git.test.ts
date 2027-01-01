@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   git, ensureBranches, ensureExcluded, integrationWorktree, createTaskWorktree,
-  commitAll, mergeTaskBranch, undoLastMerge, dirtySnapshot, mergeFeatIntoDev,
+  commitAll, mergeTaskBranch, undoLastMerge, dirtySnapshot, changedFiles, mergeFeatIntoDev,
 } from '../src/git.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 
@@ -77,6 +77,17 @@ describe('git helpers', () => {
     const before = dirtySnapshot([root]);
     writeFileSync(join(root, 'stray.txt'), 'x');
     expect(dirtySnapshot([root])).not.toEqual(before);
+  });
+
+  it('changedFiles names files relative to the main checkout, whichever checkout they are in', () => {
+    const root = makeRepo();
+    const sub = join(root, 'wt');
+    git(root, ['worktree', 'add', sub, '-b', 'other']);
+    writeFileSync(join(root, 'cũ.txt'), 'already dirty');
+    const before = dirtySnapshot([root, sub]);
+    writeFileSync(join(root, 'README.md'), 'edited');
+    writeFileSync(join(sub, 'mới.txt'), 'x');
+    expect(changedFiles(root, before, dirtySnapshot([root, sub]))).toEqual(['README.md', 'wt/mới.txt']);
   });
 
   it('ensureExcluded appends the pattern once', () => {

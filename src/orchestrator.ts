@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isAssignable, loadVerifications, type Verification } from './adapters/verify.js';
@@ -11,6 +11,7 @@ import {
   createTaskWorktree, ensureBranches, ensureExcluded, integrationWorktree, mergeFeatIntoDev,
   mergeTaskBranch, removeTaskWorktree, undoLastMerge, git,
 } from './git.js';
+import { ConfigGuard, describeIncidents } from './guard.js';
 import { notifyUser } from './notify.js';
 import { parsePlan, type Plan, type PlanTask } from './plan/parse.js';
 import { validatePlan } from './plan/validate.js';
@@ -22,7 +23,7 @@ import { appendEvent, type EventType } from './state/events.js';
 import {
   initState, loadState, recoverInterrupted, saveState, type BlockKind, type RunState,
 } from './state/store.js';
-import { buildBrief, installSignalHandlers, runShell, runWorker } from './worker.js';
+import { buildBrief, installSignalHandlers, interruptHooks, runShell, runWorker } from './worker.js';
 
 export interface RunDeps {
   review?: typeof runReview;
@@ -95,27 +96,63 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+const lockFile = (repoRoot: string, slug: string) => join(runDir(repoRoot, slug), 'lock');
+
+/** Runs in this repo whose process is still alive; `config` is the fingerprint of the config they started with. */
+function liveRuns(repoRoot: string): { slug: string; pid: number; config: string | null }[] {
+  const root = stateDir(repoRoot, 'runs');
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((slug) => {
+    const file = lockFile(repoRoot, slug);
+    if (!existsSync(file)) return [];
+    const [first, config] = readFileSync(file, 'utf8').split('\n');
+    const pid = Number(first);
+    return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? [{ slug, pid, config: config ?? null }] : [];
+  });
+}
+
 export async function runPlan(repoRoot: string, planPath: string, deps: RunDeps = {}): Promise<RunState> {
   installSignalHandlers();
   const absPlan = isAbsolute(planPath) ? planPath : resolve(repoRoot, planPath);
   const slug = parsePlan(readFileSync(absPlan, 'utf8'), planPath).slug;
-  const lock = join(runDir(repoRoot, slug), 'lock');
-  if (existsSync(lock)) {
-    const pid = Number(readFileSync(lock, 'utf8'));
-    if (Number.isInteger(pid) && pidAlive(pid)) throw new Error(`Plan "${slug}" đang chạy (pid ${pid})`);
+  const guard = new ConfigGuard(repoRoot, join(runDir(repoRoot, slug), 'tampered'), (incident) => {
+    const summary = `${incident.files.join(', ')} bị thay đổi khi đang chạy; ${describeIncidents([incident])}`;
+    appendEvent(repoRoot, { run: slug, type: 'config_restored', taskId: null, role: 'program', tool: null,
+      modelRequested: null, model: null, summary });
+    (deps.notify ?? notifyUser)('Capo', summary);
+  });
+  for (const run of liveRuns(repoRoot)) {
+    if (run.slug === slug) throw new Error(`Plan "${slug}" đang chạy (pid ${run.pid})`);
+    // Either a worker of that run changed the config a moment ago, or the user did; that run will put its own version
+    // back, so starting now would trust the change and then fight over it.
+    if (run.config !== null && run.config !== guard.fingerprint()) {
+      throw new Error(`Cấu hình ${STATE_DIR}/ đã khác lúc plan "${run.slug}" đang chạy (pid ${run.pid}) bắt đầu. Đợi plan đó xong rồi chạy lại.`);
+    }
   }
+  const lock = lockFile(repoRoot, slug);
   const acquire = () => {
     mkdirSync(runDir(repoRoot, slug), { recursive: true });
-    writeFileSync(lock, String(process.pid));
+    writeFileSync(lock, `${process.pid}\n${guard.fingerprint()}`);
   };
+  const cleanUp = () => {
+    try {
+      guard.enforce();
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  };
+  interruptHooks.add(cleanUp);
   try {
-    return await runPlanLocked(repoRoot, planPath, deps, acquire);
+    return await runPlanLocked(repoRoot, planPath, deps, acquire, guard);
   } finally {
-    rmSync(lock, { force: true });
+    interruptHooks.delete(cleanUp);
+    cleanUp();
   }
 }
 
-async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, acquire: () => void): Promise<RunState> {
+async function runPlanLocked(
+  repoRoot: string, planPath: string, deps: RunDeps, acquire: () => void, guard: ConfigGuard,
+): Promise<RunState> {
   const home = deps.home ?? homedir();
   const which = deps.which ?? defaultWhich;
   const review = deps.review ?? runReview;
@@ -232,7 +269,7 @@ async function runPlanLocked(repoRoot: string, planPath: string, deps: RunDeps, 
       const result = await runWorker({
         adapter,
         job: { worktree: wt, prompt: buildBrief(plan, task, specPath, notes), model: task.model, policy, mode: 'work' },
-        guardPaths: [repoRoot, integ], timeoutMs, testCommand: config.testCommand,
+        guardPaths: [repoRoot, integ], configGuard: guard, timeoutMs, testCommand: config.testCommand,
         commitMessage: `feat: task ${task.id} ${task.name}`,
       });
       emit('worker_finished', task.id, 'worker', `Worker kết thúc: ${result.outcome}`, task.tool, task.model, result.model);

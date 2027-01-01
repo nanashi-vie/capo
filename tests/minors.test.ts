@@ -8,6 +8,7 @@ import { loadState } from '../src/state/store.js';
 import { runReview, ReviewError } from '../src/review.js';
 import { runWorker } from '../src/worker.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded, git, mergeFeatIntoDev } from '../src/git.js';
+import { ConfigGuard } from '../src/guard.js';
 import { fakeAdapter, fakeDefinition } from './helpers/fakeTool.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import type { Plan, PlanTask } from '../src/plan/parse.js';
@@ -74,7 +75,7 @@ describe('M5 non-zero exit with changes', () => {
     const before = git(wt, ['rev-list', '--count', 'HEAD']);
     const r = await runWorker({ adapter: fakeAdapter('f', 'writecrash'),
       job: { worktree: wt, prompt: 'go', model: null, policy: { allowCommands: [] }, mode: 'work' },
-      guardPaths: [root], timeoutMs: 20000, testCommand: 'true', commitMessage: 'm' });
+      guardPaths: [root], configGuard: new ConfigGuard(root, join(root, '.capo', 'tampered')), timeoutMs: 20000, testCommand: 'true', commitMessage: 'm' });
     expect(r.outcome).toBe('error');
     expect(git(wt, ['rev-list', '--count', 'HEAD'])).toBe(before);
   });

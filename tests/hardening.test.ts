@@ -6,12 +6,14 @@ import { compileTool, type ToolDefinition } from '../src/adapters/definition.js'
 import { loadAdapters } from '../src/adapters/load.js';
 import { runInvocation, runShell, killAllChildren, runWorker } from '../src/worker.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded } from '../src/git.js';
+import { ConfigGuard } from '../src/guard.js';
 import { fakeAdapter } from './helpers/fakeTool.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 
 const job = (over = {}) => ({ worktree: '/w', prompt: 'p', model: null as string | null, policy: { allowCommands: [] as string[] }, mode: 'work' as const, ...over });
 const defWith = (args: string[], extra: Partial<ToolDefinition> = {}): ToolDefinition =>
   ({ binary: 'x', modelFlag: ['--model', '{model}'], modes: { work: { args } }, ...extra });
+const guardOf = (root: string) => new ConfigGuard(root, join(root, '.capo', 'tampered'));
 const home = () => mkdtempSync(join(tmpdir(), 'capo-home-'));
 
 describe('forbidden flag gaps (I6)', () => {
@@ -105,7 +107,7 @@ describe('guard covers .capo config (I4)', () => {
     const wt = createTaskWorktree(root, 'x', 1);
     const r = await runWorker({
       adapter: fakeAdapter('f', 'tamper', { extraEnv: { FAKE_OUTSIDE_DIR: root } }),
-      job: job({ worktree: wt }), guardPaths: [root], timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
+      job: job({ worktree: wt }), guardPaths: [root], configGuard: guardOf(root), timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
     });
     expect(r.outcome).toBe('outside_write');
   });
@@ -117,7 +119,7 @@ describe('guard covers .capo config (I4)', () => {
     const wt = createTaskWorktree(root, 'x', 1);
     const r = await runWorker({
       adapter: fakeAdapter('f', 'tampertool', { extraEnv: { FAKE_OUTSIDE_DIR: root } }),
-      job: job({ worktree: wt }), guardPaths: [root], timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
+      job: job({ worktree: wt }), guardPaths: [root], configGuard: guardOf(root), timeoutMs: 20000, testCommand: 'true', commitMessage: 'm',
     });
     expect(r.outcome).toBe('outside_write');
   });

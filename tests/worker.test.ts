@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { runInvocation, runWorker, buildBrief } from '../src/worker.js';
 import { BLOCKED_MARKER } from '../src/paths.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded, git } from '../src/git.js';
+import { ConfigGuard } from '../src/guard.js';
 import { fakeAdapter } from './helpers/fakeTool.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import type { Plan, PlanTask } from '../src/plan/parse.js';
@@ -24,7 +25,7 @@ describe('runWorker', () => {
     const before = count(wt);
     const promise = runWorker({
       adapter: fakeAdapter('fake', mode, { extraEnv: { FAKE_OUTSIDE_DIR: root, ...extraEnv } }),
-      job: jobFor(wt), guardPaths: [root], timeoutMs: 20000, testCommand: 'echo tests-ok', commitMessage: 'task 1', ...extra,
+      job: jobFor(wt), guardPaths: [root], configGuard: new ConfigGuard(root, join(root, '.capo', 'tampered')), timeoutMs: 20000, testCommand: 'echo tests-ok', commitMessage: 'task 1', ...extra,
     });
     return { root, wt, before, promise };
   };
@@ -59,9 +60,11 @@ describe('runWorker', () => {
     expect(r.block?.kind).toBe('needs_library');
     expect(git(wt, ['log', '--name-only', '--format=']).includes(BLOCKED_MARKER)).toBe(false);
   });
-  it('outside -> outside_write', async () => {
+  it('outside -> outside_write naming the file', async () => {
     const { promise } = run('outside');
-    expect((await promise).outcome).toBe('outside_write');
+    const r = await promise;
+    expect(r.outcome).toBe('outside_write');
+    expect(r.block?.detail).toContain('stray.txt');
   });
   it('crash without changes -> error', async () => {
     const { promise } = run('crash');
