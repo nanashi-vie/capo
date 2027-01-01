@@ -42,7 +42,7 @@
 | `src/adapters/{definition,types}.ts` | nhận `modes.work.stream`, thêm `readLine` vào `Adapter` |
 | `src/activity.ts` (mới) | rút gọn đường dẫn/lệnh, nhận ra lệnh test, gộp và giãn sự kiện |
 | `src/adapters/builtin/{claude,agy}.json` | đổi sang `stream-json`, khai báo `stream` |
-| `README.md`, `CLAUDE.md` | tài liệu |
+| `README.md`, `CLAUDE.md`, `skills/capo-plan/SKILL.md` | tài liệu |
 
 ---
 
@@ -383,8 +383,11 @@ const claudeCall = (id: string, name: string, input: object) => JSON.stringify({
 const claudeResult = (id: string, content: unknown, is_error?: boolean) => JSON.stringify({ type: 'user',
   message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] } });
 
-it('agy: call, pass, fail and a denied command', () => {
+it('agy: model, call, pass, fail and a denied command', () => {
   const read = compileStream('agy', AGY);
+  const init = (more: object) => JSON.stringify({ event: 'init', conversation_id: 'c', init: { ...more, cwd: '/wt', tools: [] } });
+  expect(read(init({ model: 'gemini-4-hydrogen-low' }))).toEqual([{ type: 'model', model: 'gemini-4-hydrogen-low' }]);
+  expect(read(init({}))).toEqual([]); // gọi không kèm --model
   expect(read(agyStep(6, 'ACTIVE', 'read_file', { parameters: { Path: '/wt/a.txt' } })))
     .toEqual([{ type: 'call', id: '6', kind: 'read', target: '/wt/a.txt' }]);
   const done = (output: string) => read(agyStep(10, 'DONE', 'run_command', { parameters: { CommandLine: 'npm test' }, output }));
@@ -599,7 +602,7 @@ git commit -m "feat(events): log what each worker is doing"
 ### Task 6: Bật luồng cho `claude` và `agy`, tài liệu
 
 **Files:**
-- Modify: `src/adapters/builtin/claude.json`, `src/adapters/builtin/agy.json`, `README.md`, `CLAUDE.md`
+- Modify: `src/adapters/builtin/claude.json`, `src/adapters/builtin/agy.json`, `README.md`, `CLAUDE.md`, `skills/capo-plan/SKILL.md`
 - Test: `tests/adapters/claude.test.ts`, `tests/adapters/agy.test.ts`, `tests/adapters/stream.test.ts`, `tests/adapters/load.test.ts`
 
 **Interfaces:**
@@ -635,7 +638,7 @@ Expected: FAIL.
  "final":{"where":[{"path":["type"],"equals":"result"}],"path":["result"]}}
 ```
 
-`agy.json`: trong `modes.work.args`, `"json"` thành `"stream-json"`. Thêm `modes.work.stream` (không có `model` vì `agy` không báo):
+`agy.json`: trong `modes.work.args`, `"json"` thành `"stream-json"`. Thêm `modes.work.stream`:
 
 ```json
 {"call":{"where":[{"path":["step_update","step_type"],"equals":"tool"},{"path":["step_update","state"],"equals":"ACTIVE"}],
@@ -654,6 +657,7 @@ Expected: FAIL.
    "multi_replace_file_content":{"kind":"edit","target":["step_update","tool_info","parameters","Path"]},
    "sed_file":{"kind":"edit","target":["step_update","tool_info","parameters","Path"]},
    "run_command":{"kind":"command","target":["step_update","tool_info","parameters","CommandLine"]}},
+ "model":{"where":[{"path":["event"],"equals":"init"}],"path":["init","model"]},
  "final":{"where":[{"path":["event"],"equals":"result"}],"path":["result","response"]}}
 ```
 
@@ -668,8 +672,8 @@ Expected: mọi test đạt, `tsc` không báo lỗi.
 
 Trong một thư mục tạm có `git init`, `a.txt` và `package.json` với `"test": "echo ok"`, viết một script tạm (không commit) nạp bản build: lấy adapter từ `loadAdapters`, gọi `build` với lời nhắc "đọc a.txt, thêm một dòng vào a.txt, chạy npm test", `allowCommands: ['npm test']`, chạy bằng `runInvocation` với `onLine` đưa tín hiệu vào `ActivityLog`, rồi in các hoạt động.
 
-Run: script trên, một lần với `agy`, một lần với `claude` (model `haiku`)
-Expected: cả hai in lần lượt `read a.txt`, `edit a.txt`, `test npm test`, `test npm test pass`; `claude` có model thật, `agy` là `null`. Riêng `agy` có lúc không kèm output của lệnh (đã thấy khi nó gọi nhiều công cụ cùng lúc); khi đó dòng cuối là `test npm test unknown`, vẫn tính là đạt. Chạy lại một lần để thấy `pass`.
+Run: script trên, một lần với `agy` (model `gemini-4-hydrogen-low`), một lần với `claude` (model `haiku`)
+Expected: cả hai in lần lượt `read a.txt`, `edit a.txt`, `test npm test`, `test npm test pass`; `claude` có model thật, `agy` có `gemini-4-hydrogen-low`. Riêng `agy` có lúc không kèm output của lệnh (đã thấy khi nó gọi nhiều công cụ cùng lúc); khi đó dòng cuối là `test npm test unknown`, vẫn tính là đạt. Chạy lại một lần để thấy `pass`.
 
 `claude` cần người dùng đã đăng nhập trong terminal. Nếu output là `OAuth session expired`, **dừng bước này và báo người dùng đăng nhập**; không tự đăng nhập, không bỏ qua bước.
 
@@ -677,14 +681,15 @@ Expected: cả hai in lần lượt `read a.txt`, `edit a.txt`, `test npm test`,
 
 - `README.md`:
   - mục "Thêm công cụ": mô tả `modes.work.stream` bằng bảng các trường của `StreamDef`, kèm ví dụ của `agy`; nói rõ công cụ không có mục này vẫn chạy bình thường nhưng màn theo dõi chỉ thấy "đang làm";
-  - mục "Ghi chú tương thích": `agy` 1.6.7 và `claude` 2.1.330, output `stream-json`, `agy` không báo model;
+  - mục "Ghi chú tương thích": `agy` 1.6.7 và `claude` 2.1.330, output `stream-json`; `agy` chỉ báo model khi plan ghi `agy / <model>`. Sửa dòng cũ nói `model` của `agy` luôn là `null`;
   - mục "Lưu ý khi chạy": sau khi nâng cấp bản này phải chạy lại `capo tool check agy` và mọi công cụ loại `verify`; `claude` và tài khoản `extends` nó mà chỉ đổi `env`/`maxParallel` thì không cần; bản sao `claude` chép tay `modes` sẽ mất `trusted`;
   - mục mới "Nhật ký": nơi đặt `events.jsonl`, và dữ liệu nào được ghi, dữ liệu nào không (không nội dung file, prompt, output).
+- `skills/capo-plan/SKILL.md`: ở bước 1, thêm một câu: việc giao cho `agy` luôn ghi rõ model (`agy / <model>`, tên lấy từ `agy models`), vì thiếu thì không biết model nào đã làm.
 - `CLAUDE.md`: thêm `activity` vào danh sách `src/`; trạng thái của plan này thành `Implemented`; dòng của spec ghi phần sự kiện (mục 7) đã làm, màn theo dõi chưa.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add src tests README.md CLAUDE.md
+git add src tests README.md CLAUDE.md skills
 git commit -m "feat(adapters): stream claude and agy activity"
 ```

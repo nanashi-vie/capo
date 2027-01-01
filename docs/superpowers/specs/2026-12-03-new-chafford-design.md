@@ -1,6 +1,6 @@
 # `capo view` — thiết kế màn theo dõi, theme sân New Chafford
 
-Ngày: 2026-12-03, sửa 2026-12-31 và 2027-01-01. Trạng thái: **đã duyệt** (dự án 2). Người dùng duyệt từng phần của bản sửa 2027-01-01 qua bản xem trước và hai vòng hỏi. Riêng hình thức của cầu thủ nền (mục 6.4) là bản dựng đầu, người dùng có thể chỉnh.
+Ngày: 2026-12-03, sửa 2026-12-31 và 2027-01-01. Trạng thái: **đã duyệt** (dự án 2). Người dùng duyệt từng phần của bản sửa 2027-01-01 qua bản xem trước và hai vòng hỏi.
 Bản sửa 2027-01-01: dồn trận đấu vào nửa sân tấn công, nhân vật theo hình mẫu, toàn cảnh dạng khu liên hợp, một phong cách tả thực cho cả hai màn, cầu thủ nền, bảng bên cạnh thu gọn được, cách viết nhật ký, cách xem lại, thứ tự làm, và khớp lại với code `capo` trên `main`.
 Thay thế bản nháp `2026-11-23-workflow-town-design.md`.
 
@@ -43,7 +43,7 @@ Hình mẫu cảm hứng là video "thị trấn solomi", nơi mỗi nhân vật
 - **[NGƯỜI DÙNG]** **Hai màn cùng một phong cách: tả thực** (2027-01-01, sau khi xem cả hai kiểu đặt cạnh nhau). Đường xá không được trắng chói.
 - **[NGƯỜI DÙNG]** **Bảng quảng cáo:** dải dưới sân xen kẽ "NEW CHAFFORD" và "THEATRE OF PLANS"; dải trên khán đài chỉ có màu đỏ đô với chữ "NEW CHAFFORD".
 - **[NGƯỜI DÙNG]** **Ban đêm** thì trụ đèn phát sáng và mặt sân sáng rõ.
-- **[NGƯỜI DÙNG]** **Thêm các nhóm cầu thủ làm nền**, để sân không trống trải khi ít agent chạy.
+- **[NGƯỜI DÙNG]** **Thêm các nhóm cầu thủ làm nền**, để sân không trống trải khi ít agent chạy. Họ mặc **cùng màu áo** với cầu thủ thật, vì vòng trắng dưới chân đã đủ để nhận ra task.
 - **[NGƯỜI DÙNG]** Đồng ý các đề xuất sau của Claude (hai vòng hỏi, 2027-01-01):
   - mở lên theo chế độ sáng/tối của macOS, đổi tay được và nhớ lựa chọn;
   - ban đêm chỉ sân đang có tính năng mới bật đèn;
@@ -254,13 +254,13 @@ Bảng bên cạnh: xem mục 6.6.
 
 | Nhân vật | Trang phục | Số áo | Bảng tên |
 |---|---|---|---|
-| Cầu thủ | áo đỏ, quần trắng, tất đen | id task | nền đỏ. Dòng 1: công cụ + id task (`CLAUDE 2`). Dòng 2: model · việc đang làm (`Sonnet · sửa login.ts`). Không rõ model thật thì ghi model mà plan yêu cầu (`yêu cầu: gemini · chạy test`); plan cũng không nêu thì ghi `không rõ model` |
+| Cầu thủ | áo đỏ, quần trắng, tất đen | id task | nền đỏ. Dòng 1: công cụ + id task (`CLAUDE 2`). Dòng 2: model · việc đang làm (`Sonnet · sửa login.ts`). Không rõ model thật thì ghi model mà plan yêu cầu (`yêu cầu: gpt-x · chạy test`); plan cũng không nêu thì ghi `không rõ model` |
 | Hậu vệ (ghi chú review) | cả bộ xanh navy | id của task bị cản | nền navy, ghi tiêu đề ghi chú; **chỉ hiện khi task đó đang được chọn** |
 | Đối thủ áp sát | cả bộ xanh navy | id của task bị cản | nền navy, chữ vàng: **"CÒN x PHÚT"**; luôn hiện |
 | Thủ môn | cả bộ vàng, găng trắng | không có | chỉ hiện khi có kết quả test: "TEST QUA" hoặc "TEST HỎNG", kèm id task |
 | Trọng tài | áo xanh nhạt, quần đen | không có | nền xanh nhạt, chỉ hiện khi đang review: model + id task |
 | HLV, trợ lý, "Bạn" | áo khoác | không có | nền tối |
-| Cầu thủ nền | áo hai đội, **màu dịu hơn** | không có | **không có** |
+| Cầu thủ nền | y như cầu thủ và đối thủ | không có | **không có** |
 
 **[CLAUDE]** Quy tắc chung:
 - **Vòng tròn dưới chân:** trắng là worker đang chạy, vàng là cầu thủ người dùng đang chọn.
@@ -272,7 +272,7 @@ Bảng bên cạnh: xem mục 6.6.
 
 **[NGƯỜI DÙNG]** muốn có các nhóm cầu thủ làm nền cho sân đỡ trống. Cách làm **[CLAUDE]**:
 
-- **Ai có bảng tên và vòng dưới chân thì là task thật.** Cầu thủ nền không có bảng tên, vòng dưới chân, số áo hay bóng, áo màu dịu hơn, và không bao giờ sút hay ăn mừng.
+- **Ai có bảng tên và vòng dưới chân thì là task thật.** Cầu thủ nền không có bảng tên, vòng dưới chân, số áo hay bóng, và không bao giờ sút hay ăn mừng. Áo thì giống hệt [NGƯỜI DÙNG].
 - **Lấp cho đủ 10 người mỗi đội** (không tính thủ môn): số cầu thủ nền áo đỏ = 10 trừ số worker đang trên sân; áo navy = 10 trừ số hậu vệ và đối thủ áp sát. Task mới vào sân thì một cầu thủ nền rời đi. Đủ 10 rồi thì không còn ai làm nền.
 - **Đi theo nhóm** 2–3 người của hai đội, mỗi nhóm trôi chậm quanh một chỗ. Nhóm đứng trong khung của góc truyền hình được xếp trước.
 - **Giữ khoảng cách với cầu thủ có task và trọng tài:** áo đỏ ít nhất 6 m, áo navy ít nhất 9 m. Lý do: đối thủ đứng cạnh cầu thủ nghĩa là task đang gặp trở ngại, nên đối thủ nền đứng gần sẽ bị đọc nhầm.
@@ -481,7 +481,7 @@ Khi tab bị ẩn, màn theo dõi ngừng vẽ nhưng vẫn nhận sự kiện.
   - chỗ lấy model thực tế, thay cho `modelFrom`. Công cụ nào báo model trong luồng thì bảng tên có model thật ngay lúc worker còn chạy.
 - Công cụ không có mục `stream` thì chạy như hiện nay; cầu thủ hiện "đang làm".
 - Chỉ chế độ `work` có luồng. Chế độ `review` giữ nguyên `--output-format json`, nên cách đọc kết quả review không đổi.
-- **Đã chạy thử (2027-01-01):** `agy` 1.6.7 với `--output-format stream-json` báo từng lần gọi công cụ (`read_file`, `edit_file`, `run_command`), đường dẫn, lệnh và mã thoát, nhưng **không báo model**, và có lúc không kèm output của lệnh (khi đó kết quả test là "không rõ"). `claude` 2.1.330 cần `--output-format stream-json --verbose`; model nằm trong từng tin nhắn của trợ lý, giá trị `<synthetic>` là tin nhắn do chương trình tự tạo nên phải bỏ qua.
+- **Đã chạy thử (2027-01-01):** `agy` 1.6.7 với `--output-format stream-json` báo từng lần gọi công cụ (`read_file`, `edit_file`, `run_command`), đường dẫn, lệnh và mã thoát; có lúc không kèm output của lệnh, khi đó kết quả test là "không rõ". `agy` chỉ báo model (ở dòng `init`) khi được gọi kèm `--model`, tức là khi plan ghi `agy / <model>`; plan chỉ ghi `agy` thì nó dùng model mặc định mà không nói là model nào. Giá trị này là model `agy` đã nhận chạy (tên sai thì nó báo lỗi ngay), và với model orchestrator thì là tên orchestrator, không phải các model bên trong. `claude` 2.1.330 cần `--output-format stream-json --verbose`; model nằm trong từng tin nhắn của trợ lý, giá trị `<synthetic>` là tin nhắn do chương trình tự tạo nên phải bỏ qua.
 - **Nhận ra lệnh test:** **[CLAUDE]** lệnh Bash nào bắt đầu bằng `config.testCommand` thì là `test`. Lệnh có nối thêm lệnh khác (`npm test | tail`, `npm test; …`) thì mã thoát không phải của test, nên kết quả là "không rõ". Plan không có lệnh test riêng cho từng task, và giai đoạn này không đổi định dạng plan. Không đoán theo tên lệnh.
 - `runInvocation` đọc stdout theo từng dòng khi worker đang chạy thay vì chỉ gom lại. Kết quả cuối vẫn phải trả về như cũ để phần review/merge không đổi.
 - Các ràng buộc an toàn giữ nguyên: `FORBIDDEN_FLAGS` vẫn kiểm tra toàn bộ đối số, và `capo tool check` chạy đúng bộ đối số mà worker sẽ dùng.
