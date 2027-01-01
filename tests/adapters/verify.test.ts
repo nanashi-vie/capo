@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,9 +24,14 @@ describe('checkTool', () => {
     expect(r.detail).toContain('inside.txt');
   });
   it('fails when tool crashes, leaving no temp dirs', async () => {
-    const before = tmpLeft();
-    expect((await checkTool(verifyTool('crash'), policy, 20000)).ok).toBe(false);
-    expect(tmpLeft()).toBe(before);
+    // Its own temp dir: other test files run capo tool check at the same time.
+    vi.stubEnv('TMPDIR', mkdtempSync(join(tmpdir(), 'capo-own-tmp-')));
+    try {
+      expect((await checkTool(verifyTool('crash'), policy, 20000)).ok).toBe(false);
+      expect(tmpLeft()).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
