@@ -317,6 +317,47 @@ describe('deferred minors', () => {
   });
 });
 
+const details = (root: string, type: string, taskId: number | null = null) =>
+  readEvents(root, 'demo').filter((e) => e.type === type && e.taskId === taskId).map((e) => e.detail);
+
+describe('event details', () => {
+  it('describes the run, each attempt and why a task is blocked', async () => {
+    const tasks = [...FOUR]; tasks[1] = { id: 2, wait: '1', body: 'FAKE_MODE=block' };
+    const root = project(planText(tasks));
+    await runPlan(root, PLAN_PATH, deps());
+    expect(details(root, 'run_started')).toEqual([{ planPath: PLAN_PATH, reviewModel: 'opus', taskCount: 4, blockedTasks: [] }]);
+    expect(details(root, 'task_started', 2)).toEqual([{ dependsOn: [1] }]);
+    expect(details(root, 'worker_started', 1)).toEqual([{ attempt: 1, timeoutMs: 1_800_000 }]);
+    expect(details(root, 'worker_finished', 1)).toEqual([{ outcome: 'changed' }]);
+    expect(details(root, 'task_blocked', 2)).toEqual([{ reason: 'needs_library', source: 'worker', request: 'need lodash' }]);
+
+    await runPlan(root, join(root, PLAN_PATH), deps()); // an absolute path is still logged relative to the repo
+    expect(details(root, 'run_started')[1]).toMatchObject({ planPath: PLAN_PATH, blockedTasks: [2] });
+  });
+
+  it('numbers the attempts and says the review is what blocked the task', async () => {
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => ({ verdict: { verdict: 'fail' as const, notes: 'sai', planChange: null }, model: null })) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'worker_started', 1).map((x) => (x as { attempt: number }).attempt)).toEqual([1, 2, 3]);
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'review_limit', source: 'review' }]);
+  });
+
+  it('tells a worker timeout from a review timeout', async () => {
+    const slow = project(planText([{ id: 1, body: 'FAKE_MODE=hang' }]));
+    writeFileSync(join(slow, '.capo', 'config.json'), JSON.stringify({ testCommand: 'echo ok', workerTimeoutMinutes: 0.01 }));
+    await runPlan(slow, PLAN_PATH, deps());
+    expect(details(slow, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'worker' }]);
+
+    const root = project(planText([{ id: 1 }]));
+    const d = deps();
+    d.review = vi.fn(async () => { throw new ReviewError('timeout', 'quá giờ'); }) as never;
+    await runPlan(root, PLAN_PATH, d);
+    expect(details(root, 'task_blocked', 1)).toEqual([{ reason: 'timeout', source: 'review' }]);
+  });
+});
+
 describe('config changed while workers run', () => {
   const CONFIG = JSON.stringify({ testCommand: 'echo ok', maxParallel: 3 });
   const configOf = (root: string) => readFileSync(join(root, '.capo', 'config.json'), 'utf8');
@@ -348,6 +389,7 @@ describe('config changed while workers run', () => {
     const restored = readEvents(root, 'demo').filter((e) => e.type === 'config_restored');
     expect(restored).toHaveLength(1);
     expect(restored[0].summary).toContain('.capo/config.json');
+    expect(restored[0].detail).toEqual({ files: ['.capo/config.json'] });
   });
 
   it('removes a tool definition added by a worker', async () => {

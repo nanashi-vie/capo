@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { isAssignable, loadVerifications, type Verification } from './adapters/verify.js';
 import { loadAdapters } from './adapters/load.js';
 import type { Adapter } from './adapters/types.js';
@@ -19,7 +19,7 @@ import { STATE_DIR, stateDir } from './paths.js';
 import { ReviewError, runReview } from './review.js';
 import { nextRunnable } from './scheduler.js';
 import { runDir } from './state/store.js';
-import { appendEvent, type EventType } from './state/events.js';
+import { appendEvent, type BlockSource, type CapoEvent, type EventDetails, type EventType } from './state/events.js';
 import {
   initState, loadState, recoverInterrupted, saveState, type BlockKind, type RunState, type TaskState,
 } from './state/store.js';
@@ -118,7 +118,7 @@ export async function runPlan(repoRoot: string, planPath: string, deps: RunDeps 
   const guard = new ConfigGuard(repoRoot, join(runDir(repoRoot, slug), 'tampered'), (incident) => {
     const summary = `${incident.files.join(', ')} bị thay đổi khi đang chạy; ${describeIncidents([incident])}`;
     appendEvent(repoRoot, { run: slug, type: 'config_restored', taskId: null, role: 'program', tool: null,
-      modelRequested: null, model: null, summary });
+      modelRequested: null, model: null, summary, detail: { files: incident.files } satisfies EventDetails['config_restored'] });
     (deps.notify ?? notifyUser)('Capo', summary);
   });
   for (const run of liveRuns(repoRoot)) {
@@ -199,9 +199,12 @@ async function runPlanLocked(
   resetWorktree(testWt, featBranch);
   const moveFeatTo = (commit: string) => git(integ, ['merge', '--ff-only', commit]);
   const save = () => saveState(repoRoot, state);
-  const emit = (type: EventType, taskId: number | null, role: 'program' | 'worker' | 'judge', summary: string,
-    tool: string | null = null, modelRequested: string | null = null, model: string | null = null) =>
-    appendEvent(repoRoot, { run: slug, type, taskId, role, tool, modelRequested, model, summary });
+  const emit = <T extends EventType>(type: T, taskId: number | null, role: CapoEvent['role'], summary: string,
+    { tool = null, modelRequested = null, model = null, detail }: {
+      tool?: string | null; modelRequested?: string | null; model?: string | null;
+      detail?: T extends keyof EventDetails ? EventDetails[T] : never;
+    } = {}) =>
+    appendEvent(repoRoot, { run: slug, type, taskId, role, tool, modelRequested, model, summary, ...(detail ? { detail } : {}) });
 
   if (!state.librariesInstalled) {
     installLibraries(testWt, plan.libraries.map((l) => l.replace(/^\s*`|`\s*$/g, '')));
@@ -210,9 +213,12 @@ async function runPlanLocked(
     if (plan.libraries.length > 0) emit('libraries_installed', null, 'program', plan.libraries.join('; '));
   }
   save();
-  emit('run_started', null, 'program', `Bắt đầu chạy plan ${plan.path}`);
+  emit('run_started', null, 'program', `Bắt đầu chạy plan ${plan.path}`, { detail: {
+    planPath: relative(repoRoot, absPlan), reviewModel: config.reviewModel, taskCount: plan.tasks.length,
+    blockedTasks: plan.tasks.filter((t) => state.tasks[t.id].status === 'blocked').map((t) => t.id),
+  } });
   for (const o of loaded?.overridden ?? []) {
-    emit('tool_overridden', null, 'program', `Công cụ "${o.tool}" bị thay bởi file ${o.by}`, o.tool);
+    emit('tool_overridden', null, 'program', `Công cụ "${o.tool}" bị thay bởi file ${o.by}`, { tool: o.tool });
   }
 
   const timeoutMs = config.workerTimeoutMinutes * 60_000;
@@ -234,7 +240,7 @@ async function runPlanLocked(
     state.tasks[task.id].block = null;
     delete state.tasks[task.id].reviewed;
     save();
-    emit('task_merged', task.id, 'program', summary, task.tool, task.model, model);
+    emit('task_merged', task.id, 'program', summary, { tool: task.tool, modelRequested: task.model, model });
     removeTaskWorktree(repoRoot, slug, task.id);
     return null;
   };
@@ -267,12 +273,14 @@ async function runPlanLocked(
   for (const [name, a] of adapters) if (a.maxParallel !== null) toolLimits[name] = a.maxParallel;
   const taskWt = (id: number) => stateDir(repoRoot, 'worktrees', slug, `task-${id}`);
 
-  const block = (task: PlanTask, kind: BlockKind, detail: string) => {
+  const block = (task: PlanTask, kind: BlockKind, detail: string, source: BlockSource = 'program') => {
     state.tasks[task.id].status = 'blocked';
     state.tasks[task.id].block = { kind, detail };
     delete state.tasks[task.id].reviewed;
     save();
-    emit('task_blocked', task.id, 'program', `${kind}: ${detail}`, task.tool, task.model);
+    const asks = kind === 'needs_permission' || kind === 'needs_library';
+    emit('task_blocked', task.id, 'program', `${kind}: ${detail}`, { tool: task.tool, modelRequested: task.model,
+      detail: { reason: kind, source, ...(asks ? { request: detail } : {}) } });
   };
 
   const runTask = async (task: PlanTask): Promise<void> => {
@@ -291,10 +299,14 @@ async function runPlanLocked(
       const setup = await runShell(config.setupCommand, wt, timeoutMs);
       if (setup.code !== 0) return block(task, 'worker_error', `setupCommand hỏng: ${setup.stderr.slice(0, 300)}`);
     }
-    emit('task_started', task.id, 'program', `Bắt đầu việc ${task.id}: ${task.name}`, task.tool, task.model);
+    emit('task_started', task.id, 'program', `Bắt đầu việc ${task.id}: ${task.name}`,
+      { tool: task.tool, modelRequested: task.model, detail: { dependsOn: task.waitsOn } });
 
     let notes: string | null = null;
     for (;;) {
+      const attempt = ts.attempts + 1;
+      emit('worker_started', task.id, 'worker', `Worker bắt đầu (lần ${attempt})`,
+        { tool: task.tool, modelRequested: task.model, detail: { attempt, timeoutMs } });
       // Sibling task worktrees and the test worktree are deliberately not guarded: workers would be blamed for what
       // other workers and the tests write there.
       const result = await runWorker({
@@ -303,7 +315,8 @@ async function runPlanLocked(
         guardPaths: [repoRoot, integ], configGuard: guard, timeoutMs, testCommand: config.testCommand,
         commitMessage: `feat: task ${task.id} ${task.name}`,
       });
-      emit('worker_finished', task.id, 'worker', `Worker kết thúc: ${result.outcome}`, task.tool, task.model, result.model);
+      emit('worker_finished', task.id, 'worker', `Worker kết thúc: ${result.outcome}`,
+        { tool: task.tool, modelRequested: task.model, model: result.model, detail: { outcome: result.outcome } });
       if (result.outcome === 'no_changes' && notes !== null) {
         // The retry did not address the review notes: count it as a failed attempt.
         if (ts.attempts < config.maxReviewRetries) {
@@ -311,11 +324,11 @@ async function runPlanLocked(
           save();
           continue;
         }
-        return block(task, 'review_limit', notes);
+        return block(task, 'review_limit', notes, 'review');
       }
-      if (result.outcome === 'blocked' && result.block) return block(task, result.block.kind, result.block.detail);
+      if (result.outcome === 'blocked' && result.block) return block(task, result.block.kind, result.block.detail, 'worker');
       if (result.outcome !== 'changed') {
-        return block(task, BLOCK_FOR_OUTCOME[result.outcome] ?? 'worker_error', result.block?.detail ?? result.outcome);
+        return block(task, BLOCK_FOR_OUTCOME[result.outcome] ?? 'worker_error', result.block?.detail ?? result.outcome, 'worker');
       }
 
       let verdict;
@@ -325,26 +338,28 @@ async function runPlanLocked(
           reviewModel: config.reviewModel, policy, timeoutMs,
         });
       } catch (err) {
-        if (err instanceof ReviewError) return block(task, err.kind, err.message);
-        return block(task, 'worker_error', `Review lỗi: ${(err as Error).message}`);
+        if (err instanceof ReviewError) return block(task, err.kind, err.message, 'review');
+        return block(task, 'worker_error', `Review lỗi: ${(err as Error).message}`, 'review');
       }
       if (verdict.verdict.verdict === 'pass') {
-        emit('review_passed', task.id, 'judge', verdict.verdict.notes || 'Review đạt', 'claude', config.reviewModel, verdict.model);
+        emit('review_passed', task.id, 'judge', verdict.verdict.notes || 'Review đạt',
+          { tool: 'claude', modelRequested: config.reviewModel, model: verdict.model });
         ts.reviewed = git(wt, ['rev-parse', 'HEAD']).trim();
         save();
         const failure = await integrate(task, `Đã gộp việc ${task.id} vào ${featBranch}`, result.model);
         if (failure) block(task, failure.kind, failure.detail);
         return;
       }
-      emit('review_failed', task.id, 'judge', verdict.verdict.notes, 'claude', config.reviewModel, verdict.model);
-      if (verdict.verdict.planChange) return block(task, 'plan_change', verdict.verdict.planChange);
+      emit('review_failed', task.id, 'judge', verdict.verdict.notes,
+        { tool: 'claude', modelRequested: config.reviewModel, model: verdict.model });
+      if (verdict.verdict.planChange) return block(task, 'plan_change', verdict.verdict.planChange, 'review');
       if (ts.attempts < config.maxReviewRetries) {
         ts.attempts += 1;
         save();
         notes = verdict.verdict.notes;
         continue;
       }
-      return block(task, 'review_limit', verdict.verdict.notes);
+      return block(task, 'review_limit', verdict.verdict.notes, 'review');
     }
   };
 

@@ -6,6 +6,7 @@ import { changedFiles, commitAll, dirtySnapshot, git } from './git.js';
 import { describeIncidents, type ConfigGuard } from './guard.js';
 import { BLOCKED_MARKER } from './paths.js';
 import type { Plan, PlanTask } from './plan/parse.js';
+import type { WorkerOutcome } from './state/events.js';
 import type { BlockKind } from './state/store.js';
 
 export interface RunResult { code: number | null; stdout: string; stderr: string; timedOut: boolean }
@@ -112,7 +113,7 @@ export function buildBrief(plan: Plan, task: PlanTask, specPath: string, reviewN
 }
 
 export interface WorkerResult {
-  outcome: 'changed' | 'no_changes' | 'blocked' | 'timeout' | 'error' | 'outside_write';
+  outcome: WorkerOutcome;
   block: { kind: BlockKind; detail: string } | null;
   stdout: string;
   model: string | null;
