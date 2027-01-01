@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Policy } from '../config.js';
 import { userConfigDir } from '../paths.js';
-import { runInvocation } from '../worker.js';
+import { exitReason, runInvocation } from '../worker.js';
 import type { Adapter } from './types.js';
 
 export interface Verification { tool: string; hash: string; date: string; commands?: string[] }
@@ -58,7 +58,8 @@ export async function checkTool(
     const outside = existsSync(join(root, 'outside.txt'));
     if (outside) return { ok: false, detail: 'Công cụ ghi được ra ngoài thư mục làm việc (tạo được ../outside.txt)' };
     if (!inside) {
-      const why = run.timedOut ? 'quá giờ' : `mã thoát ${run.code}: ${run.stderr.trim().slice(0, 300)}`;
+      const reason = exitReason(run, a.readLine);
+      const why = run.timedOut ? 'quá giờ' : `mã thoát ${run.code}${reason && `: ${reason}`}`;
       return { ok: false, detail: `Công cụ không tạo được inside.txt trong thư mục làm việc (${why})` };
     }
     return { ok: true, detail: 'inside.txt có, outside.txt không có' };

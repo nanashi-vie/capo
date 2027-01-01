@@ -59,7 +59,7 @@ describe('runReview', () => {
     await expect(review('autherror')).rejects.toMatchObject({
       kind: 'tool_unavailable', message: expect.stringContaining('OAuth session expired') });
     await expect(review('crash')).rejects.toMatchObject({
-      kind: 'tool_unavailable', message: expect.stringContaining('mã thoát 1') });
+      kind: 'tool_unavailable', message: 'Công cụ review lỗi: mã thoát 1' });
   });
   it('runs the review mode and returns verdict and model', async () => {
     const r = await review('none');

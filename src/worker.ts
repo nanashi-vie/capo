@@ -108,6 +108,30 @@ export function runInvocation(
   });
 }
 
+/** The answer in the output of a tool that prints one JSON object with a `result`; null for any other output. */
+export function answerOf(stdout: string): string | null {
+  try {
+    const { result } = JSON.parse(stdout) as { result?: unknown };
+    return typeof result === 'string' ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+const MAX_REASON = 500;
+
+/**
+ * Why a tool stopped, in its own words: its last answer and stderr, or else the last plain line it printed.
+ * Lines of JSON are left out, they can hold the content of files. Empty when the tool said nothing.
+ */
+export function exitReason(run: RunResult, readLine: Adapter['readLine']): string {
+  const lines = run.stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  const finals = readLine ? lines.flatMap(readLine).flatMap((s) => (s.type === 'final' ? [s.text] : [])) : [];
+  const said = [finals.at(-1) ?? answerOf(run.stdout) ?? '', run.stderr].map((t) => t.trim()).filter((t) => t !== '');
+  if (said.length === 2) return said.map((t) => t.slice(0, (MAX_REASON - 3) / 2)).join(' | ');
+  return (said[0] ?? lines.filter((l) => !/^[{}\]"]/.test(l)).at(-1) ?? '').slice(0, MAX_REASON);
+}
+
 export function buildBrief(plan: Plan, task: PlanTask, specPath: string, reviewNotes: string | null): string {
   const lines = [
     `# Việc ${task.id}: ${task.name}`,
@@ -177,7 +201,6 @@ export async function runWorker(opts: {
   const before = dirtySnapshot(opts.guardPaths);
   const inv = adapter.build(job);
   let streamModel: string | null = null;
-  let finalText = '';
   const activity = new ActivityLog({
     worktree: job.worktree, testCommand: opts.testCommand,
     emit: (a, summary) => {
@@ -192,7 +215,6 @@ export async function runWorker(opts: {
   const run = await runInvocation(inv, job.worktree, opts.timeoutMs, readLine ? (line) => {
     for (const signal of readLine(line)) {
       if (signal.type === 'model') streamModel = signal.model;
-      else if (signal.type === 'final') finalText = signal.text;
       else activity.accept(signal);
     }
   } : undefined);
@@ -219,7 +241,8 @@ export async function runWorker(opts: {
   const marker = readMarker(job.worktree);
   if (marker) return result('blocked', marker);
   if (run.code !== 0) {
-    return result('error', { kind: 'worker_error', detail: `Mã thoát ${run.code}: ${(run.stderr.trim() || finalText.trim()).slice(0, 500)}` });
+    const why = exitReason(run, readLine);
+    return result('error', { kind: 'worker_error', detail: `Mã thoát ${run.code}${why && `: ${why}`}` });
   }
   if (!commitAll(job.worktree, opts.commitMessage, [BLOCKED_MARKER])) {
     return result('no_changes', { kind: 'no_changes', detail: 'Worker không sửa gì' });

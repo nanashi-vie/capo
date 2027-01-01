@@ -23,6 +23,10 @@ describe('checkTool', () => {
     expect(r.ok).toBe(false);
     expect(r.detail).toContain('inside.txt');
   });
+  it('says why the tool stopped', async () => {
+    const r = await checkTool(verifyTool('autherror'), policy, 20000);
+    expect(r.detail).toContain('mã thoát 1: Failed to authenticate: OAuth session expired');
+  });
   it('fails when tool crashes, leaving no temp dirs', async () => {
     // Its own temp dir: other test files run capo tool check at the same time.
     vi.stubEnv('TMPDIR', mkdtempSync(join(tmpdir(), 'capo-own-tmp-')));

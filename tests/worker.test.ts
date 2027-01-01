@@ -2,12 +2,13 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInvocation, runWorker, buildBrief, type WorkerEvent } from '../src/worker.js';
+import { exitReason, runInvocation, runWorker, buildBrief, type WorkerEvent } from '../src/worker.js';
+import { compileStream } from '../src/adapters/stream.js';
 import { BLOCKED_MARKER } from '../src/paths.js';
 import { createTaskWorktree, ensureBranches, ensureExcluded, git } from '../src/git.js';
 import { ConfigGuard } from '../src/guard.js';
 import { fakeAdapter } from './helpers/fakeTool.js';
-import { CLAUDE, claudeCall } from './helpers/streams.js';
+import { CLAUDE, claudeCall, claudeResult } from './helpers/streams.js';
 import { makeRepo } from './helpers/tmpRepo.js';
 import type { Plan, PlanTask } from '../src/plan/parse.js';
 
@@ -144,5 +145,29 @@ describe('buildBrief', () => {
     expect(brief).toContain('.capo-blocked.json');
     expect(brief).toContain('sửa lại chỗ X');
     expect(buildBrief(plan, task, 'docs/spec.md', null)).not.toContain('sửa lại chỗ X');
+  });
+});
+
+describe('exitReason', () => {
+  const readLine = compileStream('claude', CLAUDE);
+  const ended = (stdout: string, stderr = '') => ({ code: 1, stdout, stderr, timedOut: false });
+  const login = '{"type":"result","is_error":true,"result":"Failed to authenticate"}';
+
+  it('finds the answer of a tool with or without stream', () => {
+    expect(exitReason(ended(`${claudeCall('1', 'Read', { file_path: 'a' })}\n${login}\n`), readLine)).toBe('Failed to authenticate');
+    expect(exitReason(ended(login), null)).toBe('Failed to authenticate');
+  });
+  it('keeps the answer when stderr only holds a warning', () => {
+    expect(exitReason(ended(login, '(node:1) Warning: punycode\n'), readLine)).toBe('Failed to authenticate | (node:1) Warning: punycode');
+  });
+  it('falls back to the last plain line, never to the JSON of a stream', () => {
+    expect(exitReason(ended('Đang chạy\nLỗi: chưa đăng nhập\n'), readLine)).toBe('Lỗi: chưa đăng nhập');
+    expect(exitReason(ended(`${claudeResult('1', 'nội dung file')}\n`), readLine)).toBe('');
+    expect(exitReason(ended(''), null)).toBe('');
+  });
+  it('stays within 500 characters', () => {
+    const long = JSON.stringify({ type: 'result', result: 'a'.repeat(900) });
+    expect(exitReason(ended(long, 'b'.repeat(900)), readLine)).toBe(`${'a'.repeat(248)} | ${'b'.repeat(248)}`);
+    expect(exitReason(ended('', 'b'.repeat(900)), readLine)).toBe('b'.repeat(500));
   });
 });

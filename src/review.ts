@@ -2,7 +2,7 @@ import type { Adapter } from './adapters/types.js';
 import type { Policy } from './config.js';
 import { git } from './git.js';
 import type { Plan, PlanTask } from './plan/parse.js';
-import { runInvocation } from './worker.js';
+import { answerOf, exitReason, runInvocation } from './worker.js';
 
 export class ReviewError extends Error {
   constructor(public kind: 'timeout' | 'tool_unavailable', message: string) {
@@ -58,16 +58,6 @@ function extractJsonObject(text: string): unknown {
   return null;
 }
 
-/** The reviewer's answer, or null when stdout is not the JSON that the tool prints. */
-function answerOf(stdout: string): string | null {
-  try {
-    const { result } = JSON.parse(stdout) as { result?: unknown };
-    return typeof result === 'string' ? result : null;
-  } catch {
-    return null;
-  }
-}
-
 function readItems(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'string')) return [];
   return (raw as string[]).map((x) => x.trim().slice(0, 120)).filter((x) => x !== '');
@@ -100,8 +90,7 @@ export async function runReview(opts: {
   if (run.code === null) throw new ReviewError('tool_unavailable', `Không chạy được công cụ review: ${run.stderr.trim().slice(0, 300)}`);
   if (run.code !== 0) {
     // For example an expired login: nothing was reviewed, so this must not count as a failed review.
-    const why = run.stderr.trim() || answerOf(run.stdout)?.trim() || `mã thoát ${run.code}`;
-    throw new ReviewError('tool_unavailable', `Công cụ review lỗi: ${why.slice(0, 300)}`);
+    throw new ReviewError('tool_unavailable', `Công cụ review lỗi: ${exitReason(run, null) || `mã thoát ${run.code}`}`);
   }
   return { verdict: parseVerdict(run.stdout), model: opts.adapter.actualModel(run.stdout) };
 }
