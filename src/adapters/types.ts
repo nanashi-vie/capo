@@ -1,4 +1,5 @@
 import type { Policy } from '../config.js';
+import type { StreamSignal } from './stream.js';
 
 export interface WorkerJob {
   worktree: string;
@@ -23,6 +24,8 @@ export interface Adapter {
   hasMode(mode: 'work' | 'review'): boolean;
   /** Throws if the tool has no such mode or the command would contain a forbidden flag. */
   build(job: WorkerJob): Invocation;
+  /** Reads one line of the work mode's output; null when the tool does not say how. */
+  readLine: ((line: string) => StreamSignal[]) | null;
   /** null when the real model cannot be read from the output. */
   actualModel(stdout: string): string | null;
 }
